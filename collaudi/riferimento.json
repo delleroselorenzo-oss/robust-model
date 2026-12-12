@@ -191,11 +191,11 @@
   "c13_california": {
     "nome": "c13_california",
     "esito": "ok",
-    "minuti": 1.99,
+    "minuti": 4.59,
     "lambda": 0,
     "parametri": 87,
     "n_costruzione": 3753,
-    "termini": ["I(camere_stanza^2)", "I(camere_stanza^3)", "I(famiglie^2)", "I(housing_median_age^2)", "I(housing_median_age^3)", "I(log(persone_famiglia)^2)", "I(median_income^2)", "camere_stanza", "famiglie", "housing_median_age", "log(persone_famiglia)", "median_income", "ocean_proximity", "ocean_proximity:camere_stanza", "persone_famiglia", "stanze_famiglia", "zona"],
+    "termini": ["I((camere_stanza - 0.214)^2)", "I((camere_stanza - 0.214)^3)", "I(famiglie^2)", "I(housing_median_age^2)", "I(housing_median_age^3)", "I(log(persone_famiglia)^2)", "I(median_income^2)", "camere_stanza", "famiglie", "housing_median_age", "log(persone_famiglia)", "median_income", "ocean_proximity", "ocean_proximity:camere_stanza", "persone_famiglia", "stanze_famiglia", "zona"],
     "MAE": 36240.801834,
     "RMSE": 53223.446024,
     "R2": 0.703026,

@@ -7,6 +7,16 @@ Ogni riga dice cosa fa la pipeline, con che soglia, da dove viene la soglia e se
 - **[F]** letteratura (Hill-Griffiths-Lim, Harrell, Winship & Radbill, Pargent, Kuhn & Johnson…);
 - **[E]** euristica della routine, fissata in un collaudo: la lezione indicata tra parentesi dice dove. Le [E] sono le prime da rimettere in discussione se un dataset nuovo le smentisce.
 
+## Cosa ottimizzare (obiettivo)
+
+| Obiettivo | Regola / soglia | Fonte | Tipo |
+|---|---|---|---|
+| previsivo (default) | dopo ogni passo si misura l'errore sui dati mai visti (MAE, RMSE, Brier o 1 − AUC); modello finale = l'ultimo passo entro il 2% dal migliore. L'errore riportato è lievemente ottimista: è il migliore tra pochi candidati | [E] (140, 141, 145) | AUTO |
+| interpretativo | tutti i passi: termini con p ≤ 0,05, influenti tolti con Cook | [C] | AUTO |
+| effetto | la x di interesse non si toglie mai; i controlli restano anche se non significativi (toglierli distorce la stima: pre-test bias); 5 specificazioni a confronto | [F] Harrell; Leeb e Pötscher 2005 | AUTO |
+| x rilevata in modo diverso | y sì/no: rapporto tra le sd nelle due classi ≥ 2 e la forma a U spiega da sola ≥ 5% della devianza, ΔAIC < −10 | [E] (142) | PROPOSTA |
+| valore tetto | massimo ripetuto in ≥ 1% delle righe e oltre 20 volte un valore vicino (10 volte sotto 2000 righe) | [E] (143) | PROPOSTA |
+
 ## Preparazione e divisione
 
 | Controllo | Regola / soglia | Fonte | Tipo |
@@ -39,7 +49,7 @@ Ogni riga dice cosa fa la pipeline, con che soglia, da dove viene la soglia e se
 | qualitative | chi-quadro normalizzato > 0,8 → tolgo una (decide l'AIC) | [C] | AUTO |
 | Box-Cox | λ arrotondato a −1, −0,5, 0, 0,5, 1 dentro l'IC al 95%; se l'IC comprende 1, nessuna trasformazione | [C]; "IC comprende 1" [E] | PROPOSTA |
 | optimal grouping | fusione dei livelli, AIC minimo (marginale vs residui parziali) | [C] (factorMerger) | AUTO |
-| forme delle x | GAM: edf > 1,5 → lin/poly2/poly3/log/sqrt/bin per AIC, la più semplice entro 2 punti; potenze centrate se \|media\| > 3 sd | [C]; centratura [E] (72) | AUTO |
+| forme delle x | GAM: edf > 1,5 → lin/poly2/poly3/log/sqrt/bin per AIC, la più semplice entro 2 punti; potenze centrate se \|media\| > 3 sd, centro arrotondato in proporzione alla sd | [C]; centratura [E] (72, 144) | AUTO |
 | interazioni | a due vie tra le x più forti: ΔSBC < −10, nessun coefficiente NA | [E] | PROPOSTA |
 | selezione | stepAIC (AIC, SBC); ibrido = AIC + elimino p > 0,05 con gerarchia | [C] | PROPOSTA |
 | influenza | Cook > 4/(n−p−2) (interpretativo) o \|DFFITS\| > 2√(p/n) (previsivo) | [C] (Fox) | PROPOSTA |

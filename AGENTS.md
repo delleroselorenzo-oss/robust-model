@@ -20,7 +20,10 @@ Run everything from the repository root. One JSON config per dataset (start from
    Send the user `output/report_0_esplorazione.html`.
    **Checkpoint A**: ask the user (at most 4 questions, recommended option first):
    which y and research goal; which x are known only *after* y (leakage) and must be excluded;
-   interpretation or prediction; guiding metric (`"tipico"` = MAE, `"media"` = RMSE);
+   what to optimise, inferred from the question and confirmed (`obiettivo`): `"previsivo"` (default: each
+   step is kept only if it lowers the error on unseen cases), `"interpretativo"` (few, significant terms)
+   or `"effetto"` + `x_interesse` (how much one x matters: all controls stay in the model);
+   guiding metric (`"tipico"` = MAE, `"media"` = RMSE, `"ordine"` = AUC for a binary y);
    time ordering (`tempo`, `trend`), repeated units (`gruppo`), totals and parts, high-cardinality
    categories (`effetti_gruppo`), whether a binary event is of interest. Write the answers in the config.
 2. **Initial model**: `Rscript scripts/rm_run.R config.json iniziale`
@@ -45,7 +48,7 @@ Run everything from the repository root. One JSON config per dataset (start from
 
 ## Changing the code
 
-- Read `references/lezioni_apprese.md` first: 119 numbered lessons, each from a real failure.
+- Read `references/lezioni_apprese.md` first: 149 numbered lessons, each from a real failure.
 - **Never edit a script while an R process that uses it is running**: Rscript reads the file as it
   executes, and a half-edited file produces meaningless errors.
 - After any change to `scripts/`, run the regression suite and compare with the reference:

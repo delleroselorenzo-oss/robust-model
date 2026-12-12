@@ -5,7 +5,7 @@ description: Costruisce in modo semi-automatico il miglior modello lineare robus
 
 # Modello robusto semi-automatico
 
-L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking e collaudata su 16 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
+L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking, confrontata con 4 analisi pubblicate (lezioni 140-149) e collaudata su 16 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
 
 Il lavoro meccanico è automatico, le scelte di merito restano all'utente. **L'utente vede tre pagine HTML, una per momento decisionale, e le riceve sempre tutte e tre** (SendUserFile, display render):
 1. **esplorazione**: serve a decidere insieme y e obiettivo;
@@ -77,6 +77,7 @@ Indagare ogni segnalazione con poche righe di R:
 | RITARDO (colonna = y di qualche riga prima) | Escludere, salvo che il valore sia noto al momento della previsione | 102 |
 | Liste di etichette ("Card Game,Fantasy") | → `etichette = {"col": 15}` | 75 |
 | MOLTE CATEGORIE (regione, azienda, regista: 50+ valori) | Se è una causa plausibile → `effetti_gruppo = ["col"]` (media di gruppo ristretta, fuori fold); altrimenti `escludi` | 118 |
+| RILEVATA IN MODO DIVERSO NELLE DUE CLASSI (y sì/no: dispersione molto diversa e forma a U) | Leggere come è stata misurata: se per una classe è stimata o imputata, → `escludi` (tradisce y) | 142 |
 | Date | Estrarre anno/mese in `codice_preparazione`; versione ordinabile per `tempo` | |
 | y con valori negativi | Box-Cox su y + c tramite `codice_preparazione` (la soglia della logistica va traslata anche lei) | 54 |
 
@@ -86,15 +87,37 @@ Prima si legge la documentazione del dataset, se esiste (lezioni 21-22). Con Ask
 1. popolazione (filtro) e unità di analisi;
 2. x da escludere perché note solo **dopo** y o derivate da y (→ `escludi`: escono da tutto, imputazione compresa). Le x tolte solo per scelta di analisi (collinearità, domanda) ma note **prima** di y vanno invece in `ausiliarie`: restano fuori dal modello, e la skill valuta in convalida se imputare **prima** di toglierle (mice le usa) o **dopo** (0.8b, lezione 137);
 3. trattamento dei valori sospetti, degli zeri impossibili e dei duplicati;
-4. obiettivo **interpretativo** o **previsivo** (Cook o DFFITS al passo 4) e **metrica guida**: interessa il valore *tipico* (`metrica = "tipico"`, MAE) o la *media / il totale atteso* (`"media"`, RMSE: incassi, costi, volumi)? La metrica decide anche la scala di y: se Box-Cox propone una trasformazione, il passo 2 viene rifatto anche con y non trasformata e vince la convalida sulla scala di y (2.2b). Una scala voluta dall'utente va in `decisioni.lambda` (lezioni 85, 89, 106, 111);
+4. **cosa ottimizzare**: l'obiettivo si ricava dalla domanda di ricerca con la tabella qui sotto e si conferma (senza indicazioni: **previsivo**). Poi la **metrica guida**: interessa il valore *tipico* (`metrica = "tipico"`, MAE) o la *media / il totale atteso* (`"media"`, RMSE: incassi, costi, volumi)? La metrica decide anche la scala di y: se Box-Cox propone una trasformazione, il passo 2 viene rifatto anche con y non trasformata e vince la convalida sulla scala di y (2.2b). Una scala voluta dall'utente va in `decisioni.lambda` (lezioni 85, 89, 106, 111);
 5. totale, parti o quote (lezione 19);
 6. se c'è una data: verifica temporale e taglio (lezione 26); se interessa la crescita nel tempo, il `trend` (lezione 49);
 7. **esiste una tabella collegata con le cause?** (meteo, calendario, anagrafica: lezione 61);
 8. pesi: se y è una media su n giudizi, `pesi` con `pesi_modo = "fgls"` (lezione 76);
 9. zeri numerosi: modello a due parti (`due_parti`, lezioni 41-43).
 
+**Cosa ottimizzare, a partire dalla domanda.** Si legge la richiesta dell'utente (o la `consegna`) e si sceglie una riga; nel messaggio si dice in una frase quale e perché:
+
+| La domanda suona come | Config | Cosa fa la pipeline |
+|---|---|---|
+| "quanto varrà / costerà", "prevedi", "stima", nessuna indicazione | `obiettivo: "previsivo"` (default) | Misura l'errore su casi mai visti dopo ogni passo e si ferma all'ultimo entro il 2% dal migliore: trasformazioni, taglio dei termini con p > 0,05 ed eliminazione degli influenti restano solo se aiutano |
+| ... e interessa la somma, il budget, il totale atteso | + `metrica: "media"` (RMSE); altrimenti `"tipico"` (MAE) | Gli errori grandi pesano di più |
+| "chi è a rischio", "ordina i clienti", y sì/no | `previsivo` + `metrica: "ordine"` (AUC) se conta solo la graduatoria; altrimenti l'errore di Brier sulle probabilità | La stessa scelta del passo, sulla logistica |
+| "da cosa dipende", "quali fattori contano", "spiega" | `obiettivo: "interpretativo"` | Tutti i passi del corso: pochi termini, tutti significativi, influenti tolti con Cook. Si dice quanto si perde in previsione (9.1d) |
+| "quanto incide X", "che effetto ha X a parità del resto" | `obiettivo: "effetto"`, `x_interesse: "X"` | X e tutti i controlli restano nel modello anche se non significativi; l'effetto di X è ripetuto con 5 specificazioni (7.9): se cambia molto, la risposta dipende dalle scelte |
+
+**Anche il tipo di modello si ricava dalla domanda**, non dalla forma della y:
+
+| La domanda chiede | Modello | Config |
+|---|---|---|
+| una quantità ("quanto") | lineare | `logistica: "auto"` |
+| se succederà, se supererà una soglia, chi rientra in un gruppo | logistica, con l'evento scritto come lo dice l'utente | `evento: "charges > 10000"` oppure y già sì/no; vale lo stesso `obiettivo` |
+| prima se, poi quanto (spende? e se spende, quanto?) | due parti | `due_parti: true` |
+
+Si chiede all'utente solo ciò che dalla domanda e dai dati non si può dedurre; il resto si decide, si scrive nel registro e si riassume in una frase.
+
+Se la domanda ne mescola due ("quali fattori contano, e prevedi il prezzo del mio caso"), si lanciano due config, uno per obiettivo, e si dice quale modello serve a cosa. `fino_a` diverso da `"auto"` impone il passo a mano.
+
 Le risposte vanno nel config:
-- **Preparazione:** `filtro`, `escludi`, `ausiliarie`, `id`, `fattori`, `codice_preparazione`, `obiettivo`, `metrica`, `codici_mancanti`, `na_come_livello`, `imputa_per_gruppo`.
+- **Preparazione:** `filtro`, `escludi`, `ausiliarie`, `id`, `fattori`, `codice_preparazione`, `obiettivo`, `x_interesse`, `metrica`, `codici_mancanti`, `na_come_livello`, `imputa_per_gruppo`.
 - **Struttura dei dati:** `deduplica`, `righe_doppie`, `gruppo`, `etichette`, `effetti_gruppo`, `pesi`/`pesi_modo`.
 - **Tempo:** `tempo`, `taglio_tempo`, `trend`.
 - **Modello:** `due_parti`, `decisioni.totali`.
@@ -203,7 +226,7 @@ Poi si rilancia `lineare`: le scelte diventano UTENTE. Di solito basta un giro, 
 
 ## 4. Logistica (fase `logistica`): solo se serve
 
-Con `tutto` e `logistica: "auto"` parte solo con:
+Prima di tutto conta la domanda (tabella "tipo di modello" al checkpoint A). Con `tutto` e `logistica: "auto"` parte solo con:
 - una **soglia sostanziale** (`decisioni.soglia_binaria`), oppure un **evento** su più colonne (`evento`, es. `"incasso > 2.5 * budget"`, lezione 88);
 - una **y bimodale** (coefficiente di bimodalità > 0,555, misurato sulla y trasformata: lezione 84);
 - il **10-90% di zeri**;
@@ -219,7 +242,7 @@ Si mostrano mediana, Q3 e P90 e si chiede se esiste una soglia sostanziale. Senz
 Rscript mr/rm_run.R config.json logistica
 ```
 - **Prima della stima:** separazione e varianza quasi nulla; grouping binomiale; **GAM logistico su tutte le numeriche prima della selezione**, con log, log² o polinomio centrato se l'AIC scende di 10 (lezioni 73, 84).
-- **Stima e lettura:** step AIC + LRT; OR con IC; effetti marginali; McFadden e HL; DIFCHISQ.
+- **Stima e lettura:** step AIC + LRT (con obiettivo previsivo il taglio per p e lo step restano solo se aiutano a prevedere: lezione 141); OR con IC; effetti marginali; McFadden e HL; DIFCHISQ.
 - **Robustezza:** bootstrap, con le "esplosioni" misurate su scala standardizzata (lezione 58).
 - **Verifica:** AUC, Brier skill, calibrazione, stabilità.
 
@@ -238,6 +261,12 @@ I tre report HTML sono già la consegna di lavoro. Per un committente si prepara
 Se il computer dell'utente è raggiungibile, si copiano `output/` e `config.json` nella sua cartella: con questi due file l'analisi si riproduce identica.
 
 ## Dopo ogni uso: accumulare esperienza
+
+Ogni esecuzione scrive `output/esperienza.csv`: obiettivo, quantità di dati, errore su casi mai visti dopo ogni passo, modello consegnato. Si riuniscono con:
+```bash
+Rscript mr/rm_esperienza.R <cartelle con gli output>   # quante volte ogni passo aiuta o peggiora
+```
+Si guarda prima del checkpoint A quando ci sono output precedenti: dice cosa aspettarsi su dati simili (per esempio, con pochi dati per parametro, se conviene il taglio per p). Orienta le proposte; un default si cambia solo se il segnale è chiaro su molti dataset e la suite lo conferma.
 
 Ogni trappola nuova diventa una lezione numerata in `lezioni_apprese.md`, con una pull request al repository. Si distingue un **bug** (si corregge sempre) da una **regola nuova** (si aggiunge solo se serve anche su altri dataset e la si annota in `regole_e_soglie.md` con la sua fonte; troppe soglie cucite sui collaudi sono un rischio).
 

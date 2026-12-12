@@ -220,6 +220,12 @@ giudizio_auc <- function(a) if (!is.finite(a)) "non valutabile" else if (a < 0.6
 maiusc <- function(x) paste0(toupper(substr(x, 1, 1)), substr(x, 2, nchar(x)))
 n_it <- function(x) format(round(x), big.mark = ".", decimal.mark = ",")
 
+frase_obiettivo <- function(cfg) { o <- cfg$obiettivo %||% ""; if (!nzchar(o)) return(character())
+  fermo <- !(cfg$fino_a %||% "finale") %in% "finale" || !(cfg$fino_a_logit %||% "finale") %in% "finale"
+  sprintf("<p><strong>Che cosa abbiamo ottimizzato:</strong> %s</p>", switch(o,
+    previsivo = paste0("la previsione di casi nuovi. Ogni passo della procedura resta solo se riduce l'errore", if (fermo) "; qui gli ultimi passi lo aumentavano e non sono stati applicati, quindi qualche termine puo' non essere significativo." else "."),
+    interpretativo = "la spiegazione: un modello con pochi termini, tutti significativi, anche se un altro prevedesse un po' meglio.",
+    effetto = sprintf("la stima dell'effetto di %s: tutte le altre variabili restano nel modello come controlli, anche se non significative.", h(cfg$x_interesse %||% "una variabile")), "")) }
 verdetto_lineare <- function(sc, y, st) {
   if (is.null(sc)) return(character())
   fin <- sc$fin; ini <- sc$ini; med <- median(st$d[[y]], na.rm = TRUE); naive <- fin[["MAE"]] / fin[["MASE"]]
@@ -233,10 +239,11 @@ verdetto_lineare <- function(sc, y, st) {
     sprintf("<p><strong>Quanto spiega:</strong> R&sup2; su dati nuovi %s, segnale <strong>%s</strong>: %s.</p>", fmt(r2), giudizio_r2(r2), frase_r2(r2)),
     sprintf("<p><strong>Modello consegnato: %s.</strong> %s.%s</p>", sc$chi, h(maiusc(sc$motivo)),
             if (sc$chi == "iniziale") " La sezione 'Modello consegnato' qui sotto ne riporta i coefficienti; il resto della pagina descrive il modello finale esaminato e scartato." else ""),
+    frase_obiettivo(st$cfg),
     sprintf("<p class='cap'>Numeri misurati su %s (%s casi mai usati per costruire il modello).</p>", h(sc$dove), n_it(fin[["n"]])),
     "</div>", leggi_numeri(FALSE))
 }
-verdetto_binaria <- function(sc, y, vl) {
+verdetto_binaria <- function(sc, y, vl, cfg = list()) {
   if (is.null(sc)) return(character())
   fin <- sc$fin; ini <- sc$ini; q <- fin[["eventi_pct"]] / 100
   acc_n <- if (!is.null(sc$naive)) sc$naive[["acc_0.5"]] else max(q, 1 - q)
@@ -249,6 +256,7 @@ verdetto_binaria <- function(sc, y, vl) {
     sprintf("<p><strong>Quanto distingue:</strong> AUC %s, potere di distinzione <strong>%s</strong>: preso a caso un caso con %s = 1 e uno con %s = 0, nel %s%% delle coppie il modello da' al primo una probabilita' piu' alta.</p>",
             fmt(auc), giudizio_auc(auc), h(y), h(y), round(100 * auc)),
     sprintf("<p><strong>Modello consegnato: %s.</strong> %s.</p>", sc$chi, h(maiusc(sc$motivo))),
+    frase_obiettivo(cfg),
     "<p class='cap'>Il confronto tra modelli usa l'errore di Brier (quanto le probabilita' previste sono vicine a cio' che succede), piu' stabile della percentuale di classificati; classificare bene e' tema della fase di machine learning.</p>",
     "</div>", leggi_numeri(TRUE))
 }
@@ -338,6 +346,9 @@ report_finale <- function(st, ver, cvr, cfg, logit = NULL, tetto = NULL) {
   y <- cfg$y; reg <- .RM$reg
   sc <- st$consegna %||% tryCatch(scelta_consegna(st, ver, cvr, cfg), error = function(e) NULL)
   corpo <- verdetto_lineare(sc, y, st)
+  if (!is.null(st$effetto_x)) { e <- st$effetto_x
+    corpo <- c(corpo, sprintf("<h2>L'effetto di %s</h2><p>Di quanto cambia in media %s, a parita' delle altre variabili, con la variazione indicata. Le righe ripetono la stima con scelte di modello diverse: se concordano, la risposta non dipende da quelle scelte. E' un'associazione, non una prova di causa.</p>", h(cfg$x_interesse), h(y)),
+      "<div class='scroll'>", tab_html(setNames(e, c("modello", "confronto", "effetto", "IC 2,5%", "IC 97,5%"))), "</div>") }
   if (!is.null(sc) && sc$chi == "iniziale") {       # si consegna l'iniziale: i suoi coefficienti per primi
     w <- lmtest::coeftest(st$fit0, vcov = vc_rob(st$fit0))
     corpo <- c(corpo, "<h2>Modello consegnato: l'iniziale</h2><p>Tutte le variabili candidate, senza trasformazioni, stimate con i minimi quadrati; errori standard robusti. Sui dati mai visti prevede meglio (o uguale, ed e' piu' semplice) del modello finale descritto piu' sotto.</p>",
@@ -459,7 +470,7 @@ report_finale <- function(st, ver, cvr, cfg, logit = NULL, tetto = NULL) {
 report_binaria <- function(st, lo, vl, cfr, cfg) {
   y <- cfg$y; reg <- .RM$reg
   sc <- st$consegna %||% (if (length(cfr)) tryCatch(scelta_consegna_bin(cfr[[1]], length(coef(lo$g_full)), length(coef(lo$g))), error = function(e) NULL))
-  corpo <- verdetto_binaria(sc, y, vl)
+  corpo <- verdetto_binaria(sc, y, vl, cfg)
   if (!is.null(sc) && sc$chi == "iniziale") {
     g0 <- sc$modello0 %||% lo$g_full; s0 <- summary(g0)$coefficients
     corpo <- c(corpo, "<h2>Modello consegnato: l'iniziale</h2><p>Logistica con tutte le variabili candidate, cosi' come sono (lo stesso modello del report 1), stimata su tutte le righe con i mancanti imputati: sui dati mai visti prevede meglio (o uguale, ed e' piu' semplice) del modello finale descritto piu' sotto. Coefficienti con errori standard enormi (centinaia) indicano separazione: quel coefficiente non e' interpretabile, anche se il modello prevede bene.</p>",

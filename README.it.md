@@ -7,8 +7,8 @@ all'utente, in tre checkpoint.
 
 - **Procedura completa** (anche per Claude): [`SKILL.md`](SKILL.md)
 - **Istruzioni per qualsiasi agente AI**: [`AGENTS.md`](AGENTS.md) (in inglese)
-- **Panoramica, risultati sui 16 dataset di prova, avvio rapido**: [`README.md`](README.md) (in inglese)
-- **Le 119 lezioni apprese** sui dataset di prova: [`references/lezioni_apprese.md`](references/lezioni_apprese.md)
+- **Panoramica, avvio rapido e [tutti i 28 dataset usati](README.md#all-the-datasets-used-so-far) con i risultati**: [`README.md`](README.md) (in inglese)
+- **Le 149 lezioni apprese** sui dataset di prova: [`references/lezioni_apprese.md`](references/lezioni_apprese.md)
 
 Avvio rapido:
 ```bash

@@ -174,6 +174,17 @@ leggi_dati <- function(cfg) {
   d
 }
 
+# una x rilevata in modo diverso nelle due classi di y (misurata per chi lavora, stimata da una regressione per chi
+# non lavora: lezione 142) tradisce y con la dispersione, non con la media: sd molto diversa e forma a U molto forte
+spia_varianza <- function(x, yb) {
+  ok <- is.finite(x) & !is.na(yb); x <- x[ok]; yb <- yb[ok]
+  if (length(unique(x)) <= 20 || min(sum(yb == 1), sum(yb == 0)) < 20) return("")
+  s <- tapply(x, yb, sd); if (any(!is.finite(s)) || min(s) == 0 || max(s) / min(s) < 2) return("")
+  z <- as.numeric(scale(x)); m <- function(f) suppressWarnings(glm(f, family = binomial))
+  a <- m(yb ~ z); b <- m(yb ~ z + I(z^2)); g <- (a$deviance - b$deviance) / a$null.deviance
+  if (g < 0.05 || AIC(b) > AIC(a) - 10) return("")
+  sprintf("sd %.3g con y = 0 e %.3g con y = 1; la forma a U spiega da sola il %.0f%% della devianza", s[["0"]], s[["1"]], 100 * g)
+}
 profilo <- function(d, y = NULL, ordinato = FALSE) {
   if (!is.null(y) && !nzchar(y)) y <- NULL         # y vuota = da scegliere (altrimenti "" combacia con ogni campo vuoto)
   n <- nrow(d)
@@ -310,7 +321,8 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
       if (lato == "max" && v %in% c(1, 100) && min(z) >= 0) next
       if (length(unique(vic)) < 2) next              # coda senza valori vicini (anno di raccolta dei dati): non giudicabile
       tipico <- median(table(vic))
-      if (nv >= 0.01 * length(z) && nv > 20 * tipico)
+      # con meno di 2000 righe il tetto raccoglie poche righe (Boston: 16 case su 506 ferme a 50): soglia dimezzata (lezione 143)
+      if (nv >= 0.01 * length(z) && nv > (if (lato == "max" && length(z) < 2000) 10 else 20) * tipico)
         out <- c(out, sprintf("%s = %s ripetuto in %d righe (%.1f%%)", if (lato == "max") "massimo" else "minimo", signif(v, 6), nv, 100 * nv / length(z)))
     }
     paste(out, collapse = "; ") })
@@ -405,6 +417,10 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
       }
     }
   }
+  if (!is.null(y) && y %in% names(d) && y_binaria(d[[y]], list())) for (v in setdiff(names(d)[sapply(d, is.numeric)], y)) {
+    sv <- spia_varianza(d[[v]], d[[y]]); k <- prof$variabile == v
+    if (nzchar(sv)) prof$segnalazione[k] <- paste0("RILEVATA IN MODO DIVERSO NELLE DUE CLASSI? ", sv,
+      ": controllare se per una classe e' stimata o imputata (allora tradisce y: escluderla)", ifelse(prof$segnalazione[k] == "", "", paste0("; ", prof$segnalazione[k]))) }
   if (!is.null(y)) { ky <- prof$trasformazione_di == y
     prof$segnalazione[ky] <- paste0("LEAKAGE: trasformazione della y (", y, ") -> escludere") }
   prof
@@ -968,7 +984,6 @@ trasforma_x <- function(d, yv, x, cfg) {
   } else { edf <- setNames(rep(3, length(num)), num); pg <- setNames(rep(0, length(num)), num) }
   imposte <- cfg$decisioni$trasf_x                       # es. {"lead_time": "poly2"}
   tab <- NULL
-  centro <- function(x) if (abs(mean(x)) > 3 * sd(x)) round(mean(x)) else 0
   pot <- function(v, cc, k) if (cc == 0) paste0("I(", v, "^", k, ")") else paste0("I((", v, " - ", cc, ")^", k, ")")
   costruisci <- function(v, tipo) switch(tipo,
     lin = v, log = if (min(d[[v]]) > 0) paste0("log(", v, ")") else paste0("log(", v, " + ", 1 - min(d[[v]]), ")"),
@@ -978,7 +993,7 @@ trasforma_x <- function(d, yv, x, cfg) {
     zero_log = c(paste0("I(", v, " == 0)"), paste0("log(", v, " + 1)")),
     # potenze di una x lontana da zero (anno ~ 2000: anno^3 ~ 8e9) vanno centrate, altrimenti x, x^2 e x^3
     # sono collineari quasi alla perfezione (SE HC3 NaN, bootstrap in disaccordo: Spotify)
-    poly2 = { cc <- centro(d[[v]]); c(v, pot(v, cc, 2)) }, poly3 = { cc <- centro(d[[v]]); c(v, pot(v, cc, 2), pot(v, cc, 3)) },
+    poly2 = { cc <- centro_pot(d[[v]]); c(v, pot(v, cc, 2)) }, poly3 = { cc <- centro_pot(d[[v]]); c(v, pot(v, cc, 2), pot(v, cc, 3)) },
     sqrt = if (min(d[[v]]) >= 0) paste0("sqrt(", v, ")") else paste0("sqrt(", v, " + ", -min(d[[v]]), ")"),
     bin = paste0("I(", v, " != ", as.numeric(names(which.max(table(d[[v]])))), ")"))
   for (v in setdiff(num[order(-edf[num])], "trend")) {   # prima le piu' non lineari (greedy cumulativo); il trend resta lineare
@@ -1119,7 +1134,7 @@ ibrido_lm <- function(m, alpha = 0.05, deff = 1) {
       all(var_base(tt) %in% var_base(o)) && ((grepl(":", o) && !grepl(":", tt)) ||
         (!grepl(":", o) && !grepl(":", tt) && grado(o) > grado(tt))))))
     a <- a[!protetti, , drop = FALSE]
-    if (!nrow(a) || max(a$`Pr(>F)`) <= alpha) break
+    if (!nrow(a) || max(a$`Pr(>F)`) <= alpha || length(t_att) == 1) break       # l'ultimo termine resta (lezione 146)
     via <- rownames(a)[which.max(a$`Pr(>F)`)]; tolti <- c(tolti, via)
     m <- update(m, as.formula(paste(". ~ . -", via)))
   }
@@ -1142,6 +1157,11 @@ selezione <- function(m_full, d) {
   # dividere la devianza per deff equivale a moltiplicare la penalita' per deff
   s_aic <- completa_gerarchia(stepAIC(m_full, direction = "both", k = 2 * de, trace = 0))
   s_sbc <- completa_gerarchia(stepAIC(m_full, direction = "both", k = de * log(n / de), trace = 0))
+  if (!length(termini(s_aic))) {      # nessun termine supera la selezione: si tiene il piu' forte e lo si dice (lezione 146)
+    tt <- termini(m_full); tt <- tt[!grepl(":|\\^", tt)]; a <- sapply(tt, function(t) AIC(lmx(f_da_termini(".yt", t), d)))
+    s_aic <- lmx(f_da_termini(".yt", names(which.min(a))), d)
+    registra(F, "3.3", "nessuna variabile utile", sprintf("la selezione le toglie tutte; tengo la sola %s", names(which.min(a))), "un modello senza x non e' leggibile ne' verificabile",
+             "segnale assente o quasi: dirlo apertamente", "PROPOSTA") }
   if (de > 1) registra(F, "3.0", "unita' ripetute nella selezione", sprintf("effetto del disegno %.1f: informazione di circa %d osservazioni indipendenti su %d righe", de, round(n / de), n),
                        "le righe della stessa unita' non sono indipendenti: AIC, SBC e test F contano l'informazione effettiva", "penalita' moltiplicate per deff", "AUTO")
   ib <- ibrido_lm(s_aic, deff = de)
@@ -1482,6 +1502,9 @@ finale <- function(fit0, m, dd, y, lambda, boot = NULL, x_orig) {
 # PARTE 1b - Y BINARIA (logistica)
 # ---------------------------------------------------------------------
 hosmer_lemeshow <- function(y, p, g = 10) {
+  # poche probabilita' distinte (modello con la sola intercetta o una x binaria): test non definito. Prima si
+  # fermava con un errore e faceva cadere l'intera convalida (lezione 146)
+  if (length(unique(quantile(p, seq(0, 1, length.out = g + 1), na.rm = TRUE))) < 4) return(c(chi2 = NA, p = NA))
   q <- unique(quantile(p, seq(0, 1, length.out = g + 1)))
   gr <- cut(p, q, include.lowest = TRUE)
   o1 <- tapply(y, gr, sum); e1 <- tapply(p, gr, sum); nn <- tapply(y, gr, length)
@@ -1570,6 +1593,9 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
       registra(F, "L.2", "interazioni tolte", paste(via[grepl(":", via)], collapse = ", "),
                "coefficienti esplosi (SE > 5): quasi-separazione", "tolte") }
   }
+  for (v in xx[sapply(xx, function(v) is.numeric(dL[[v]]))]) { sv <- spia_varianza(dL[[v]], dL$.yb)
+    if (nzchar(sv)) registra(F, "L.2c", paste("x rilevata in modo diverso nelle due classi?", v), sv, "dispersione molto diversa tra le classi e forma a U: spesso la x e' stimata o imputata per una sola classe",
+      "tenuta; se per una classe e' imputata il vantaggio e' falso: escluderla (escludi)", "PROPOSTA") }
   # forma delle numeriche sul logit PRIMA della selezione: una x con effetto non monotono (anno di uscita
   # sugli zeri di Spotify: pochi zeri prima del 2000 e dopo il 2018, molti in mezzo) ha pendenza lineare
   # ~0 e la selezione la scarterebbe. GAM logistico su tutte le numeriche, poi polinomio centrato se AIC -10
@@ -1581,7 +1607,7 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
     if (!is.null(gg0)) { st0 <- summary(gg0)$s.table
       nl0 <- sub("^s\\((.*)\\)$", "\\1", rownames(st0)[st0[, "edf"] > 1.5 & st0[, "p-value"] < 0.05])
       for (v in nl0) {
-        cc <- if (abs(mean(dL[[v]])) > 3 * sd(dL[[v]])) round(mean(dL[[v]])) else 0
+        cc <- centro_pot(dL[[v]])
         pw <- function(k) if (cc == 0) paste0("I(", v, "^", k, ")") else paste0("I((", v, " - ", cc, ")^", k, ")")
         cand <- list(poly2 = c(v, pw(2)), poly3 = c(v, pw(2), pw(3)))
         if (min(dL[[v]], na.rm = TRUE) > 0) cand <- c(list(log = paste0("log(", v, ")"), log2 = c(paste0("log(", v, ")"), paste0("I(log(", v, ")^2)"))), cand)
@@ -1594,11 +1620,17 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
   }
   # selezione: step AIC + ibrido LRT
   g_aic <- completa_gerarchia(step(g, trace = 0))
-  gL <- g_aic; tolti <- character()
-  repeat { a <- drop1(gL, test = "LRT"); a <- a[!is.na(a$`Pr(>Chi)`), , drop = FALSE]
-    if (!nrow(a) || max(a$`Pr(>Chi)`) <= 0.05) break
+  # nessuna x supera la selezione: si tiene la piu' forte e lo si dice, invece di fermarsi senza un report (lezione 146)
+  una_x <- function() { tt <- termini(g)[!grepl(":|\\^", termini(g))]; a <- sapply(tt, function(t) AIC(glmx(f_da_termini(".yb", t), dL)))
+    registra(F, "L.4b", "nessuna variabile utile", sprintf("la selezione le toglie tutte; tengo la sola %s", names(which.min(a))), "un modello senza x non e' leggibile ne' verificabile",
+             "segnale assente o quasi: dirlo apertamente", "PROPOSTA"); glmx(f_da_termini(".yb", names(which.min(a))), dL) }
+  if (!length(termini(g_aic))) g_aic <- una_x()
+  passo_l <- cfg$fino_a_logit %||% "finale"           # completo | aic | finale (il taglio p > 0,05 del corso)
+  gL <- if (passo_l == "completo") g else g_aic; tolti <- character()
+  if (passo_l == "finale") repeat { a <- drop1(gL, test = "LRT"); a <- a[!is.na(a$`Pr(>Chi)`), , drop = FALSE]
+    if (!nrow(a) || max(a$`Pr(>Chi)`) <= 0.05 || length(termini(gL)) == 1) break       # l'ultima x resta
     via <- rownames(a)[which.max(a$`Pr(>Chi)`)]; tolti <- c(tolti, via); gL <- update(gL, as.formula(paste(". ~ . -", via))) }
-  repeat {     # coefficienti esplosi (SE > 5): quasi-separazione -> tolgo il termine e ristimo
+  if (passo_l == "finale") repeat {     # coefficienti esplosi (SE > 5): quasi-separazione -> tolgo il termine e ristimo
     seL <- summary(gL)$coefficients[-1, 2, drop = TRUE]; if (!length(seL) || max(seL) <= 5) break
     peggiore <- names(seL)[which.max(seL)]
     tt <- termini(gL); via <- tt[sapply(tt, function(t) startsWith(peggiore, t) || startsWith(peggiore, sub(":.*", "", t)))][1]
@@ -1611,9 +1643,9 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
     registra(F, "L.4", paste("termine tolto per quasi-separazione", via), sprintf("SE %.1f", max(seL)),
              "SE > 5: la stima non e' affidabile", "tolto e modello ristimato", "AUTO")
   }
-  registra(F, "L.4", "selezione", sprintf("tolti con AIC: %s; poi con LRT: %s",
+  registra(F, "L.4", "selezione", if (passo_l == "completo") "nessun termine tolto" else sprintf("tolti con AIC: %s; poi con LRT: %s",
            paste(setdiff(termini(g), termini(g_aic)), collapse = ", "), paste(tolti, collapse = ", ")),
-           "step AIC + approccio ibrido (LRT p > 0.05)", sprintf("modello gL: %d parametri, AIC %.1f", length(coef(gL)), AIC(gL)), "PROPOSTA")
+           if (passo_l == "finale") "step AIC + approccio ibrido (LRT p > 0.05)" else paste0("fermata a '", passo_l, "': ", cfg$.motivo_passo %||% "scelta dell'utente"), sprintf("modello gL: %d parametri, AIC %.1f", length(coef(gL)), AIC(gL)), "PROPOSTA")
   g0 <- glmx(.yb ~ 1, dL)
   hl <- hosmer_lemeshow(dL$.yb, fitted(gL))
   fitstat <- c(dev_nulla = g0$deviance, dev_residua = gL$deviance, McFadden = 1 - gL$deviance / g0$deviance,
@@ -1679,7 +1711,7 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
              "stabilita' dei parametri: repliche esplose = quasi-separazione nei ricampionamenti",
              if (espl > 0.1 * R_boot) "ATTENZIONE: coefficienti e OR non affidabili (pochi eventi o gruppi quasi separati); leggere solo segni e AUC" else "-",
              if (espl > 0.1 * R_boot) "PROPOSTA" else "AUTO") }
-  list(g = gL, g_full = g, d = dL, fit = fitstat, or = or, ame = ame, class = cl, mappe_b = mappe_b, soglia = soglia, evento = evento)
+  list(g = gL, g_full = g, g_aic = g_aic, d = dL, fit = fitstat, or = or, ame = ame, class = cl, mappe_b = mappe_b, soglia = soglia, evento = evento)
 }
 
 ######################################################################
@@ -1708,6 +1740,10 @@ passo2 <- function(d1, y, x1, lambda, cfg) {
   fit2 <- lmx(f_da_termini(".yt", c(t_base, it$it)), data = d2)
   list(d2 = d2, og = og, tx = tx, it = it, t_base = t_base, x2 = x2, fit2 = fit2)
 }
+# centro delle potenze di una x lontana da zero: la media, arrotondata in proporzione alla sua variabilita'.
+# Con l'arrotondamento all'intero nox (0,385-0,871) finiva centrato in 1, fuori dal suo campo (lezione 144)
+centro_pot <- function(x) { m <- mean(x, na.rm = TRUE); s <- sd(x, na.rm = TRUE)
+  if (!is.finite(s) || s == 0 || abs(m) <= 3 * s) 0 else round(m, if (s >= 1) 0 else 1 - floor(log10(s))) }
 # convalida incrociata di una formula fissa con previsione della media sulla scala originale di y
 cv_scala <- function(fit, dd, y, lambda, met = "RMSE", seed = 1, K = 10) {
   set.seed(seed); n <- nrow(dd); fold <- fold_di(rownames(dd), K); f <- formula(fit); e <- rep(NA_real_, n)
@@ -1792,8 +1828,8 @@ costruisci_lineare <- function(dp, cfg, completo = TRUE) {
     if (fa == "collinearita") { d4 <- d1; d4$.yt <- d4[[y]]; fit4 <- lmx(f_da_termini(".yt", termini(fit1)), d4); lambda <- 1 }
     else if (fa == "trasformazioni") { fit4 <- fit2; d4 <- d2 } else { fit4 <- fit3; d4 <- d2 }
     inf$strat <- "nessuna"
-    registra("4_influenza", "4.0", "procedura fermata", paste("fino_a =", fa), "scelta dell'utente dopo il percorso fuori campione",
-             paste("modello finale = modello del passo", fa, "(passi successivi non applicati)"), "UTENTE")
+    registra("4_influenza", "4.0", "procedura fermata", paste("fino_a =", fa), cfg$.motivo_passo %||% "scelta dell'utente dopo il percorso fuori campione",
+             paste("modello finale = modello del passo", fa, "(passi successivi non applicati)"), if (is.null(cfg$.motivo_passo)) "UTENTE" else "AUTO")
   }
   st <- list(cfg = cfg, y = y, stato_prep = sp, d = d, d_imp = d_imp, d1 = d1, x1 = x1, quote_def = co$quote_def,
              lambda = lambda, mappe = og$mappe, d2 = d2, d4 = d4, fit0 = fit0, fit1 = fit1, fit2 = fit2, fit3 = fit3, fit4 = fit4, strat_infl = inf$strat, pesi_ab = pab)
@@ -1817,6 +1853,8 @@ costruisci_lineare <- function(dp, cfg, completo = TRUE) {
     RESET = sapply(list(fit0, fit1, fit2, fit3, fit4), reset_stat),
     BP = sapply(list(fit0, fit1, fit2, fit3, fit4), function(m) unname(bptest(m)$statistic)))
   salva_tab(st$perc, "7_percorso")
+  if (identical(cfg$obiettivo, "effetto")) st$effetto_x <- if (cfg$x_interesse %in% names(d1)) tryCatch(effetto_x(st, cfg), error = function(e) { message("effetto_x: ", conditionMessage(e)); NULL }) else {
+    registra("7_finale", "7.9", paste("effetto di", cfg$x_interesse), "la variabile non e' arrivata al modello", "controllare nome, mancanti e collinearita' esatta", "-", "PROPOSTA"); NULL }
   st
 }
 
@@ -2041,6 +2079,83 @@ registra_percorso_fuori <- function(F, tab, righe_nomi, prefisso, cfg, tolte = N
            if (best != fin && v[best == cand] < 0.98 * tab[fin, met]) "PROPOSTA" else "AUTO")
 }
 
+# ---------------------------------------------------------------------
+# OBIETTIVO: che cosa si ottimizza (regole_e_soglie.md, sezione "Cosa ottimizzare")
+#   previsivo       (default) errore sui casi mai visti: un passo del corso si tiene solo se aiuta a prevedere
+#   interpretativo  tutti i passi del corso: modello parsimonioso, termini significativi, influenti tolti con Cook
+#   effetto         quanto incide UNA x (config x_interesse): la x e tutti i controlli restano nel modello
+# ---------------------------------------------------------------------
+cfg_obiettivo <- function(cfg) {
+  o <- cfg$obiettivo %||% ""; if (!nzchar(o)) o <- "previsivo"
+  if (!o %in% c("previsivo", "interpretativo", "effetto")) stop("obiettivo: usare previsivo, interpretativo o effetto")
+  cfg$obiettivo <- o; fa <- cfg$fino_a %||% "auto"; if (!nzchar(fa)) fa <- "auto"
+  cfg$.scelta_passi <- o == "previsivo" && fa == "auto"
+  if (o == "effetto") {
+    if (is.null(cfg$x_interesse) || !nzchar(cfg$x_interesse)) stop("obiettivo = effetto: indicare la variabile in x_interesse")
+    cfg$decisioni$tieni <- unique(c(unlist(cfg$decisioni$tieni), cfg$x_interesse))
+    if (fa == "auto") { fa <- "trasformazioni"; cfg$fino_a_logit <- "completo"
+      cfg$.motivo_passo <- "obiettivo effetto: togliere controlli non significativi sposta la stima della x di interesse" }
+  }
+  cfg$fino_a <- if (fa == "auto") "finale" else fa
+  cfg
+}
+# l'ultimo passo (il piu' semplice) entro il 2% dal migliore sui dati mai visti
+ultimo_entro <- function(v, tol = 0.02) { v <- v[is.finite(v)]; names(v)[max(which(v <= (1 + tol) * min(v)))] }
+scegli_passo <- function(ver, cvr, cfg) {
+  tab <- if (!is.null(ver)) ver$tab else if (!is.null(cvr)) cvr$tab else return(NULL)
+  r <- righe_ini_fin(ver, cvr); if (is.null(r)) return(NULL)
+  pre <- if (!is.null(ver)) paste0(r$dove, " | ") else ""; met <- if (identical(cfg$metrica, "media")) "RMSE" else "MAE"
+  cod <- c(passi_codice, finale = "finale"); cod <- cod[paste0(pre, names(cod)) %in% rownames(tab)]
+  v <- setNames(tab[paste0(pre, names(cod)), met], cod)
+  list(passo = ultimo_entro(v), valori = c(iniziale = r$ini[[met]], v), met = met)
+}
+# errore guida della parte binaria: Brier (probabilita'), oppure 1 - AUC se conta solo l'ordine (metrica = "ordine")
+errore_bin <- function(tab, cfg) if (identical(cfg$metrica, "ordine")) 1 - tab[, "AUC"] else tab[, "Brier"]
+passi_logit <- c("tutte le x (prima della selezione)" = "completo", "dopo stepAIC" = "aic", "finale" = "finale")
+scegli_passo_logit <- function(tab, cfg) {
+  cod <- passi_logit[names(passi_logit) %in% rownames(tab)]; v <- setNames(errore_bin(tab, cfg)[names(cod)], cod)
+  list(passo = ultimo_entro(v), valori = v, met = if (identical(cfg$metrica, "ordine")) "1 - AUC" else "Brier")
+}
+registra_scelta <- function(fase, sp, cfg) registra(fase, "9.0", "passo scelto per prevedere", paste(sprintf("%s %.4g", names(sp$valori), sp$valori), collapse = "; "),
+  sprintf("obiettivo previsivo: l'ultimo passo entro il 2%% dal migliore (%s, dati mai visti). Scelto tra pochi candidati sugli stessi casi: l'errore riportato e' lievemente ottimista", sp$met),
+  if (sp$passo == "finale") "procedura completa" else paste("modello finale = passo", sp$passo, "(i passi successivi peggiorano la previsione)"), "AUTO")
+# l'effetto della x di interesse nelle diverse specificazioni: se cambia molto, la risposta dipende dalle scelte
+effetto_x <- function(st, cfg) {
+  x <- cfg$x_interesse; y <- st$y; nomi <- c(x, paste0(x, "_og")); usa <- function(m) any(unlist(lapply(termini(m), var_base)) %in% nomi)
+  mod <- list(`solo questa x` = list(tryCatch(lmx(f_da_termini(y, x), st$d1), error = function(e) NULL), st$d1, 1), `tutte le x, senza trasformazioni` = list(st$fit1, st$d1, 1),
+    `con le trasformazioni (consegnato)` = list(st$fit2, st$d2, st$lambda), `dopo la selezione` = list(st$fit3, st$d2, st$lambda),
+    `senza casi influenti (Cook)` = list(tryCatch(pulisci_cook(formula(st$fit2), st$d2), error = function(e) NULL), st$d2, st$lambda))
+  # effetto medio sui casi che il modello ha visto: sui casi tolti (x estreme) un polinomio estrapola
+  if (!is.null(mod[[5]][[1]])) mod[[5]][[2]] <- mod[[5]][[1]]$call$data
+  z <- st$d1[[x]]; num <- is.numeric(z)
+  delta <- if (!num) NA else if (length(unique(z)) <= 2) diff(range(z)) else { q <- signif(IQR(z) / 2, 1); if (q > 0) q else signif(sd(z), 1) }
+  out <- lapply(mod, function(k) { m <- k[[1]]; dd <- k[[2]]; lam <- k[[3]]; if (is.null(m) || !usa(m)) return(NULL)
+    b <- coef(m); ok <- !is.na(b); V <- vc_rob(m)[names(b)[ok], names(b)[ok]]; set.seed(1)
+    Bm <- matrix(NA_real_, 1000, length(b), dimnames = list(NULL, names(b))); Bm[, ok] <- MASS::mvrnorm(1000, b[ok], V)
+    if (!num) { e <- effetti_originali(m, dd, lam, Bm[, ok, drop = FALSE], nomi); return(e[!grepl("|", rownames(e), fixed = TRUE), , drop = FALSE]) }
+    a <- dd; a[[x]] <- a[[x]] + delta; Xa <- X_di(m, a)[, ok, drop = FALSE]; Xb <- X_di(m, dd)[, ok, drop = FALSE]; b <- b[ok]; B <- t(Bm[, ok, drop = FALSE])
+    e <- mean(yinv(Xa %*% b, lam, residuals(m)) - yinv(Xb %*% b, lam, residuals(m))); en <- mean(yinv_naive(Xa %*% b, lam) - yinv_naive(Xb %*% b, lam))
+    q <- quantile(colMeans(yinv_naive(Xa %*% B, lam) - yinv_naive(Xb %*% B, lam)) * if (abs(en) > 1e-12) e / en else 1, c(.025, .975), na.rm = TRUE)
+    matrix(c(e, q), 1, dimnames = list(sprintf("%s +%s", x, delta), NULL)) })
+  out <- do.call(rbind, lapply(names(out), function(n) if (is.null(out[[n]])) NULL else data.frame(modello = n, confronto = rownames(out[[n]]), effetto = out[[n]][, 1], IC_2.5 = out[[n]][, 2], IC_97.5 = out[[n]][, 3], row.names = NULL)))
+  salva_tab(out, "7_effetto_x_interesse"); cc <- out[out$modello != "solo questa x", ]
+  stab <- all(tapply(cc$effetto, cc$confronto, function(e) length(unique(sign(e))) == 1))
+  largo <- any(tapply(abs(cc$effetto), cc$confronto, function(e) max(e) > 1.5 * min(e)))       # stesso segno, grandezza diversa
+  registra("7_finale", "7.9", paste("effetto di", x), paste(sprintf("%s: %.3g [%.3g; %.3g]", cc$modello, cc$effetto, cc$IC_2.5, cc$IC_97.5), collapse = " | "),
+           "la stessa domanda con specificazioni diverse (associazione a parita' delle altre x, non causa)", if (!stab) "ATTENZIONE: il segno dipende dalle scelte di modello" else if (largo) "segno stabile, ma la grandezza cambia di oltre il 50% tra le specificazioni: dare un intervallo, non un numero solo" else
+             "segno e grandezza stabili in tutte le specificazioni", if (stab && !largo) "AUTO" else "PROPOSTA")
+  out
+}
+# una riga per esecuzione: quale passo ha aiutato a prevedere. rm_esperienza.R le riunisce
+salva_esperienza <- function(cfg, tipo, n, p, sp, naive, consegnato) {
+  v <- if (is.null(sp)) numeric() else sp$valori; g <- function(k) if (k %in% names(v)) unname(v[[k]]) else NA
+  riga <- data.frame(data = format(Sys.Date()), dataset = basename(cfg$dati), y = cfg$y, tipo = tipo, obiettivo = cfg$obiettivo, errore = if (is.null(sp)) NA else sp$met, n = n, parametri = p,
+    naive = naive, iniziale = g("iniziale"), collinearita = g("collinearita"), trasformazioni = g("trasformazioni"), selezione = g("selezione"), completo = g("completo"), aic = g("aic"), finale = g("finale"),
+    passo_usato = if (tipo == "binaria") cfg$fino_a_logit %||% "finale" else cfg$fino_a, consegnato = consegnato %||% NA)
+  f <- file.path(cfg$output, "esperienza.csv"); if (file.exists(f)) { e <- read.csv(f, stringsAsFactors = FALSE); riga <- rbind(e[e$tipo != tipo, ], riga) }   # lineare e logistica: una riga ciascuna
+  write.csv(riga, f, row.names = FALSE)
+}
+
 # righe identiche in tutte le colonne, contate solo se esiste una colonna numerica quasi continua
 # (con sole colonne discrete righe uguali sono normali: due passeggeri con stesse classe, sesso, eta')
 righe_doppie <- function(d) {
@@ -2111,15 +2226,23 @@ scelta_consegna <- function(st, ver, cvr, cfg) {
   r <- righe_ini_fin(ver, cvr); if (is.null(r)) return(NULL)
   met <- if (identical(cfg$metrica, "media")) "RMSE" else "MAE"
   sc <- decidi_consegna(r$ini[[met]], r$fin[[met]], length(coef(st$fit0)), length(coef(st$fit4)), met)
+  if (identical(cfg$obiettivo, "effetto")) sc <- list(chi = "finale", motivo = sprintf("serve a stimare l'effetto di %s a parita' delle altre variabili, non a prevedere", cfg$x_interesse))
   registra("9_verifica", "9.9", "modello consegnato", sprintf("%s: iniziale %.4g, finale %.4g (%s)", met, r$ini[[met]], r$fin[[met]], r$dove),
            "vince chi prevede meglio sui dati mai visti; a parita' (entro il 2%) il piu' semplice", paste0("consegno il modello ", sc$chi, ": ", sc$motivo),
            if (sc$chi == "iniziale") "PROPOSTA" else "AUTO")
+  cons <- if (sc$chi == "iniziale") r$ini else r$fin
+  if (cons[["R2_fuori_campione"]] < 0.02 && cons[["MASE"]] > 0.98) registra("9_verifica", "9.9b", "segnale quasi nullo", sprintf("R2 fuori campione %.3f, errore %.0f%% di quello senza modello", cons[["R2_fuori_campione"]], 100 * cons[["MASE"]]),
+    "il modello deve battere la risposta fissa (la mediana di y)", "dirlo apertamente: questi dati non bastano a prevedere il singolo caso", "PROPOSTA")
   c(sc, list(ini = r$ini, fin = r$fin, dove = r$dove, met = met))
 }
-scelta_consegna_bin <- function(tab, p_ini, p_fin) {
+scelta_consegna_bin <- function(tab, p_ini, p_fin, cfg = list()) {
   ri <- grep("tutte le x|iniziale", rownames(tab))[1]; rf <- which(rownames(tab) == "finale")[1]
   if (is.na(ri) || is.na(rf)) return(NULL)
-  sc <- decidi_consegna(tab[ri, "Brier"], tab[rf, "Brier"], p_ini, p_fin, "errore di Brier")
+  er <- errore_bin(tab, cfg); sc <- decidi_consegna(er[[ri]], er[[rf]], p_ini, p_fin, if (identical(cfg$metrica, "ordine")) "errore di ordinamento (1 - AUC)" else "errore di Brier")
+  if (identical(cfg$obiettivo, "effetto")) sc <- list(chi = "finale", motivo = sprintf("serve a stimare l'effetto di %s a parita' delle altre variabili, non a prevedere", cfg$x_interesse))
+  kn <- rownames(tab) == "naive (prevalenza)"; b <- tab[if (sc$chi == "iniziale") ri else rf, "Brier"]
+  if (any(kn) && b > 0.98 * tab[kn, "Brier"]) registra("8_logistica", "L.12", "segnale quasi nullo", sprintf("Brier %.4f contro %.4f senza modello", b, tab[kn, "Brier"]),
+    "le probabilita' previste devono battere la sola prevalenza", "dirlo apertamente: questi dati non bastano a prevedere il singolo caso", "PROPOSTA")
   registra("8_logistica", "L.11", "modello consegnato", sprintf("Brier: iniziale %.4f, finale %.4f; accuratezza %.1f%% contro %.1f%%", tab[ri, "Brier"], tab[rf, "Brier"],
            100 * tab[ri, "acc_0.5"], 100 * tab[rf, "acc_0.5"]), "vince chi prevede meglio sui dati mai visti (errore di Brier sulle probabilita'); a parita' (entro il 2%) il piu' semplice",
            paste0("consegno il modello ", sc$chi, ": ", sc$motivo), if (sc$chi == "iniziale") "PROPOSTA" else "AUTO")
@@ -2469,10 +2592,10 @@ cv_procedura <- function(dp, cfg, K = 5) {
 # --------------------------------------------------------------------
 # verifica della logistica sui dati mai visti
 # --------------------------------------------------------------------
-auc <- function(yb, p) { ok <- !is.na(p); yb <- yb[ok]; r <- rank(p[ok]); n1 <- sum(yb == 1); n0 <- sum(yb == 0)
+auc <- function(yb, p) { ok <- !is.na(p) & !is.na(yb); yb <- yb[ok]; r <- rank(p[ok]); n1 <- sum(yb == 1); n0 <- sum(yb == 0)
   if (!n1 || !n0) return(NA); (sum(r[yb == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0) }
 metriche_logit <- function(yb, p, prev_c, soglia2) {
-  ok <- !is.na(p); yb <- yb[ok]; p <- pmin(pmax(p[ok], 1e-6), 1 - 1e-6)
+  ok <- !is.na(p) & !is.na(yb); yb <- yb[ok]; p <- pmin(pmax(p[ok], 1e-6), 1 - 1e-6)     # yb NA: fold non stimato
   br <- mean((yb - p)^2); br0 <- mean((yb - prev_c)^2); hl <- tryCatch(hosmer_lemeshow(yb, p), error = function(e) c(p = NA))
   acc <- function(s) { pr <- as.integer(p > s); c(mean(pr == yb), mean(pr[yb == 1] == 1), mean(pr[yb == 0] == 0)) }
   a5 <- acc(0.5); a2 <- acc(soglia2)
@@ -2519,17 +2642,21 @@ verifica_logistica <- function(st, lo, div) {
   tab
 }
 cv_logistica <- function(cvr, dp, cfg, it_lin) {
-  y <- cfg$y; p <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); prev <- NA
+  y <- cfg$y; p <- p_tut <- p_aic <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); prev <- NA
   vecchio <- isTRUE(.RM$quiet); .RM$quiet <- TRUE; on.exit(.RM$quiet <- vecchio)
   for (k in seq_along(cvr$st_k)) { sk <- cvr$st_k[[k]]; if (is.null(sk)) next
     lo <- tryCatch(logistica(sk$st$d1, y, sk$st$x1, cfg, it_lin, 0), error = function(e) NULL); if (is.null(lo)) next
-    dv <- applica_logit(dp[sk$idx, ], sk$st, lo); p[sk$idx] <- prevedi_sicuro(lo$g, dv); yb[sk$idx] <- dv$.yb }
+    dv <- applica_logit(dp[sk$idx, ], sk$st, lo); p[sk$idx] <- prevedi_sicuro(lo$g, dv); yb[sk$idx] <- dv$.yb
+    p_tut[sk$idx] <- prevedi_sicuro(lo$g_full, dv); p_aic[sk$idx] <- prevedi_sicuro(lo$g_aic, dv) }
   .RM$quiet <- vecchio
   prev <- mean(yb, na.rm = TRUE)
   tab <- rbind(convalida_procedura = metriche_logit(yb, p, prev, prev))
   salva_tab(round(tab, 4), "8_verifica_cv_procedura")
   registra("8_logistica", "L.10", "precisione (convalida della procedura)", sprintf("AUC %.3f; Brier skill %.3f", tab[1, "AUC"], tab[1, "Brier_skill"]),
            "ogni fold ripete tutte le scelte", "-")
+  # gli stessi casi con i modelli dei passi intermedi: servono all'obiettivo previsivo (scegli_passo_logit)
+  attr(tab, "passi") <- rbind(`naive (prevalenza)` = metriche_logit(yb, rep(prev, length(yb)), prev, prev), `tutte le x (prima della selezione)` = metriche_logit(yb, p_tut, prev, prev),
+                              `dopo stepAIC` = metriche_logit(yb, p_aic, prev, prev), finale = metriche_logit(yb, p, prev, prev))
   tab
 }
 
@@ -2765,6 +2892,7 @@ confronti_binaria <- function(st, lo, div) {
     righe[["naive (prevalenza)"]] <- metriche_logit(dv$.yb, rep(prev, nrow(dv)), prev, prev)
     righe[[paste("solo", x_top)]] <- metriche_logit(dv$.yb, prevedi_sicuro(g1, dv), prev, prev)
     righe[["tutte le x (prima della selezione)"]] <- metriche_logit(dv$.yb, prevedi_sicuro(lo$g_full, dv), prev, prev)
+    righe[["dopo stepAIC"]] <- metriche_logit(dv$.yb, prevedi_sicuro(lo$g_aic, dv), prev, prev)
     righe[["finale"]] <- metriche_logit(dv$.yb, prevedi_sicuro(lo$g, dv), prev, prev)
     out[[nm]] <- do.call(rbind, righe)
     salva_tab(round(out[[nm]], 4), paste0("8_confronti_", nm))
@@ -2777,7 +2905,7 @@ confronti_binaria <- function(st, lo, div) {
 cv_binaria <- function(dp, cfg, K = 5) {
   F <- "8_logistica"; y <- cfg$y; set.seed(cfg$seed %||% 1234)
   fold <- integer(nrow(dp)); for (cl in unique(dp[[y]])) { i <- which(dp[[y]] == cl); fold[i] <- sample(rep(seq_len(K), length.out = length(i))) }  # strati per classe
-  p_fin <- p_tut <- p_1 <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); scelti <- list()
+  p_fin <- p_tut <- p_aic <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); scelti <- list()
   for (k in seq_len(K)) {
     cat(format(Sys.time(), "%H:%M:%S"), "  convalida della procedura (binaria): fold", k, "di", K, "\n")
     vq <- .RM$quiet; .RM$quiet <- TRUE
@@ -2785,13 +2913,13 @@ cv_binaria <- function(dp, cfg, K = 5) {
       lo <- logistica(st$d1, y, st$x1, cfg, character(), 0); list(st = st, lo = lo) }, error = function(e) { message(e$message); NULL })
     .RM$quiet <- vq; if (is.null(r)) next
     dv <- applica_logit(dp[fold == k, ], r$st, r$lo); idx <- which(fold == k)
-    yb[idx] <- dv$.yb; p_fin[idx] <- prevedi_sicuro(r$lo$g, dv); p_tut[idx] <- prevedi_sicuro(r$lo$g_full, dv)
+    yb[idx] <- dv$.yb; p_fin[idx] <- prevedi_sicuro(r$lo$g, dv); p_tut[idx] <- prevedi_sicuro(r$lo$g_full, dv); p_aic[idx] <- prevedi_sicuro(r$lo$g_aic, dv)
     scelti[[k]] <- unique(unlist(lapply(attr(terms(r$lo$g), "term.labels"), var_base)))
   }
   prev <- mean(yb, na.rm = TRUE)
   tab <- rbind(`naive (prevalenza)` = metriche_logit(yb, rep(prev, length(yb)), prev, prev),
                `tutte le x (prima della selezione)` = metriche_logit(yb, p_tut, prev, prev),
-               finale = metriche_logit(yb, p_fin, prev, prev))
+               `dopo stepAIC` = metriche_logit(yb, p_aic, prev, prev), finale = metriche_logit(yb, p_fin, prev, prev))
   salva_tab(round(tab, 4), "8_confronti_convalida")
   ok <- !is.na(p_fin); dec <- cut(rank(p_fin[ok], ties.method = "first"), 10, labels = FALSE)
   png_apri("8_calibrazione_logit", 5, 4.5)

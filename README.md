@@ -25,6 +25,8 @@ silent: a model that looks good on the data used to fit it and predicts worse th
 This pipeline does that work in minutes and is honest about the result:
 
 - every number that compares models is measured on **data never used to build them**;
+- **what is optimised depends on the question**: by default prediction, so each step is kept only if it
+  lowers the error on unseen data; alternatively explanation, or the effect of one variable of interest;
 - the model delivered is **the one that predicts better on unseen data**, not the last one built: on a
   tie (within 2%) the simpler one wins, and if the initial model wins, the initial model is delivered;
 - weak signal is reported as such, with what data is probably missing.
@@ -50,7 +52,11 @@ This pipeline does that work in minutes and is honest about the result:
 Every decision is logged in `registro.csv` as **AUTO** (clear rule), **PROPOSTA** (needs judgement:
 a default is chosen and shown to the user) or **UTENTE** (the user's choice, written in the config).
 
-## Results on the test datasets
+## All the datasets used so far
+
+28 datasets: 16 in the regression suite, 4 against published analyses, 8 from other trials.
+
+### Regression suite
 
 The same 16 public datasets are re-run on every change (GitHub Actions). R² is measured on data never
 used to build the model (fast mode of the suite).
@@ -61,21 +67,56 @@ used to build the model (fast mode of the suite).
 | CEO salaries | 177 | salary | very skewed y | 0.13 → 0.15 | final |
 | Student performance | 395 | final grade | weak signal, impossible zeros | 0.11 → 0.10 | final (tie, simpler) |
 | Body fat | 71 | DEXA body fat | tiny n, twin predictors | 0.90 → 0.89 | initial |
-| San Francisco rents | 63k | rent | time drift, 140-level factors | 0.64 → 0.74 | final |
+| San Francisco rents | 63k | rent | time drift, 140-level factors | 0.64 → 0.75 | final |
 | NYC flights + weather | 337k | arrival delay | weak signal, joined tables | 0.07 → 0.14 | final |
 | Diamonds | 54k | price | non-linearity, extreme collinearity | 0.92 → 0.97 | final (error −49%) |
 | Spotify songs | 28k | popularity | duplicated units, zero-inflated y | 0.12 → 0.12 | final (tie, simpler) |
-| Board games | 10.5k | average rating | tag lists, ratings as averages (FGLS) | 0.38 → 0.41 | final |
+| Board games | 10.5k | average rating | tag lists, ratings as averages (FGLS) | 0.37 → 0.42 | final |
 | Bechdel movies | 1.8k | worldwide gross | numbers stored as text, post-release leakage | 0.38 → 0.39 | final |
 | Titanic | 891 | survived (binary) | separation, missing ages | AUC 0.87 vs 0.86 | initial |
-| Coffee ratings | 1.3k | cup points | narrow y, high-cardinality origin | 0.25 → 0.23 | final (tie, simpler) |
+| Coffee ratings | 1.3k | cup points | narrow y, high-cardinality origin | 0.25 → 0.24 | final (tie, simpler) |
 | California housing | 20.6k | house value | censoring at $500k, coordinates | 0.65 → 0.70 | final (+ logistic above the cap, AUC 0.95) |
 | Bike sharing | 731 | registered rentals | forecasting the future, lagged leakage | 0.81 → 0.85 | final (next 5 months) |
 | Medical insurance | 1.3k | charges | bimodal y, smoker × BMI threshold found automatically | 0.75 → 0.87 | final (error −44%) |
-| Concrete strength | 1k | compressive strength | repeated mixes, total = sum of parts | 0.59 → 0.85 | final (error −42%) |
+| Concrete strength | 1k | compressive strength | repeated mixes, total = sum of parts | 0.59 → 0.85 | final (error −43%) |
 
 Where the initial model wins or ties, the pipeline says so and delivers it: the point is not that
 every step always helps, but that you always know what helps on unseen data.
+
+### Against published analyses
+
+Four datasets the pipeline had never seen, with the library frozen and the rules written down first.
+Every model is judged on the same unseen cases (10 × 5-fold cross-validation, same folds for everyone);
+the pipeline redoes all its choices inside every fold. The test also exposed weaknesses, now fixed: the
+last column is measured on the same data after the fixes, so it is **no longer a blind result**.
+
+| Dataset | n | y | Published analysis | Error* published | Error* pipeline, blind | Verdict | After the fixes |
+|---|---:|---|---|---:|---:|---|---:|
+| Boston housing | 506 | house value ($1000s) | Harrison & Rubinfeld, 1978 | 2.86 | 2.56 | **better** (−10%) | 2.55 (2 × 5-fold) |
+| CPU performance | 209 | relative performance | Venables & Ripley, *MASS* | 39.9 | 30.7 | tie (−23%, just short) | 29.1, better |
+| Women's labour force (Mroz) | 753 | works, yes/no | Fox; Long | 0.216 | 0.215 | tie | 0.215, tie |
+| Low birth weight | 189 | under 2.5 kg, yes/no | Venables & Ripley, *MASS* | 0.204 | 0.217 | **worse** (+6%) | 0.207, tie |
+
+\* Mean absolute error for a numeric y, Brier score for a yes/no y: lower is better. "Tie" means that the
+95% bootstrap interval of the difference includes zero. The wage variable was dropped from the Mroz data:
+for women who do not work it is imputed, and it gave the pipeline a false advantage (it is now flagged).
+On the CPU data the original authors' own predictions (Ein-Dor & Feldmesser, 1987) have a lower error,
+24.3, but on the same cases they used to fit their model.
+
+### Other trials
+
+Not redistributed here (course material, or licence to be checked).
+
+| Dataset | n | y | Main difficulty | Result on unseen data: initial → final |
+|---|---:|---|---|---|
+| Hotel booking demand | 60k stays | average daily rate | time drift between 2016 and 2017 | R² 0.61 → 0.75 (2016), 0.64 → 0.76 (2017) |
+| Ames housing | 2.4k | sale price | missing = absent, totals and parts | cross-validated RMSE $15,966 → $12,531 |
+| Bank of Italy household survey | 1.2k | labour income | y leaking through its components | first trial, no unseen-data check |
+| FIFA players | 18k | sprint speed | one x almost identical to y | MAE 4.11 → 4.12 (tie) |
+| Student grades and family background (Kaggle) | 12k | final grade | weak signal, columns cut from y | R² 0.31 → 0.31 (tie) |
+| Viral songs (Kaggle) | 10k | viral, yes/no | synthetic data, post-release leakage | AUC 0.79 → 0.79 (tie) |
+| Sustainable energy (Kaggle) | 174 countries × 20 years | renewable share | repeated units | R² 0.64 → 0.71 by year, 0.64 → 0.72 by country |
+| Maths grades, course version | 382 | final grade | 21-27% missing values, dropouts | error 1.43 → 1.28 points, with previous grades |
 
 Example reports (open them in a browser): [`examples/`](examples/) — insurance, Titanic, concrete,
 bike sharing, coffee.
@@ -103,10 +144,18 @@ A minimal config:
   "dati": "data/15_insurance.csv.gz",
   "y": "charges",
   "output": "output/insurance",
-  "obiettivo": "interpretativo",
+  "obiettivo": "previsivo",
   "metrica": "media"
 }
 ```
+`obiettivo` says what to optimise:
+
+| `obiettivo` | The question sounds like | What the pipeline does |
+|---|---|---|
+| `previsivo` (default) | "predict", "how much will it cost" | stops at the last step within 2% of the lowest error on unseen data |
+| `interpretativo` | "what does it depend on" | runs every step: few terms, all significant |
+| `effetto` + `x_interesse` | "how much does X matter, other things equal" | keeps X and every control, and repeats the estimate under 5 specifications |
+
 All the keys (time ordering, groups, weights, two-part models, decisions to force) are documented in
 `scripts/config_template.json` and `SKILL.md`. The configs in `collaudi/` are worked examples.
 
@@ -126,7 +175,7 @@ test of how far AI can automate expert analytical work. The division of labour i
 pipeline itself follows: the human sets the goal, judges the trade-offs and decides at the
 checkpoints; the AI implements, tests on real datasets and records what it learns.
 
-The process is documented: `references/lezioni_apprese.md` holds **119 numbered lessons**, each from a
+The process is documented: `references/lezioni_apprese.md` holds **149 numbered lessons**, each from a
 real failure on a real dataset (a rule that removed the strongest interaction, a model that
 extrapolated to RMSE in the millions, a report that compared in-sample with out-of-sample numbers...),
 with the fix. `references/regole_e_soglie.md` lists every threshold with its source (course material,
@@ -144,7 +193,8 @@ literature or heuristic).
 
 ```
 SKILL.md, AGENTS.md, CLAUDE.md   instructions for AI agents (Claude / any agent)
-scripts/      rm_run.R (entry point), rm_lib.R (pipeline), rm_report.R (HTML), rm_suite.R (tests)
+scripts/      rm_run.R (entry point), rm_lib.R (pipeline), rm_report.R (HTML), rm_suite.R (tests),
+              rm_esperienza.R (which steps helped in past runs)
 collaudi/     configs of the 16 test datasets + riferimento.json (reference results)
 data/         test datasets (see data/SOURCES.md for sources and licenses)
 references/   lessons learned and thresholds

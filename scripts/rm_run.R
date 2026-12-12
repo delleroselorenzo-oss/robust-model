@@ -13,6 +13,7 @@ qui <- dirname(normalizePath(sub("--file=", "", grep("--file=", commandArgs(FALS
 source(file.path(qui, "rm_lib.R")); source(file.path(qui, "rm_report.R"))
 cfg <- jsonlite::fromJSON(args[1], simplifyVector = TRUE)
 fase <- args[2]
+if (fase != "profilo") cfg <- cfg_obiettivo(cfg)
 # modello a due parti: true = zeri ("zero o positivo?"), {"tappo": v} = valori censurati ("sopra il tappo?")
 dp_tappo <- if (is.list(cfg$due_parti) && !is.null(cfg$due_parti$tappo)) as.numeric(cfg$due_parti$tappo) else NULL
 dp_attivo <- isTRUE(cfg$due_parti) || !is.null(dp_tappo)
@@ -117,16 +118,27 @@ if (fase %in% c("lineare", "tutto")) {
     # ---- y binaria nativa: preparazione + collinearita', poi logistica e verifica
     log_t("y binaria: preparazione e collinearita', poi logistica")
     cfg$decisioni$soglia_binaria <- 0.5
-    st <- costruisci_binaria(div$build, cfg, completo = TRUE)
-    lo <- logistica(st$d1, y, st$x1, cfg, character(), cfg$R_boot_logit %||% 999)
-    cvb <- if (div$modo == "cv") cv_binaria(div$build, cfg, cfg$K_cv %||% 5) else NULL   # dopo: logistica() azzera il registro della fase
-    vl <- if (length(div$val)) verifica_logistica(st, lo, div) else NULL
-    cfr <- if (length(div$val)) confronti_binaria(st, lo, div) else NULL
-    if (!is.null(cvb)) {      # n piccolo: la precisione viene dalla convalida della procedura
-      prev <- mean(lo$d$.yb)
-      vl <- rbind(`costruzione (in-sample)` = metriche_logit(lo$d$.yb, fitted(lo$g), prev, prev), `convalida della procedura` = cvb$tab["finale", ])
-      cfr <- list(convalida = cvb$tab)
+    reg0 <- .RM$reg
+    giro <- function(cfg) {
+      st <- costruisci_binaria(div$build, cfg, completo = TRUE)
+      lo <- logistica(st$d1, y, st$x1, cfg, character(), cfg$R_boot_logit %||% 999)
+      cvb <- if (div$modo == "cv") cv_binaria(div$build, cfg, cfg$K_cv %||% 5) else NULL   # dopo: logistica() azzera il registro della fase
+      vl <- if (length(div$val)) verifica_logistica(st, lo, div) else NULL
+      cfr <- if (length(div$val)) confronti_binaria(st, lo, div) else NULL
+      if (!is.null(cvb)) {      # n piccolo: la precisione viene dalla convalida della procedura
+        prev <- mean(lo$d$.yb)
+        vl <- rbind(`costruzione (in-sample)` = metriche_logit(lo$d$.yb, fitted(lo$g), prev, prev), `convalida della procedura` = cvb$tab["finale", ])
+        cfr <- list(convalida = cvb$tab)
+      }
+      list(st = st, lo = lo, vl = vl, cfr = cfr)
     }
+    r <- giro(cfg); sp <- if (length(r$cfr)) scegli_passo_logit(r$cfr[[1]], cfg) else NULL
+    if (isTRUE(cfg$.scelta_passi) && is.null(cfg$fino_a_logit) && !is.null(sp) && sp$passo != "finale") {   # rifatto fermandosi al passo che prevede meglio
+      log_t("obiettivo previsivo: rifaccio la logistica fermandomi a", sp$passo)
+      .RM$reg <- reg0; cfg$fino_a_logit <- sp$passo; cfg$.motivo_passo <- "obiettivo previsivo: i passi successivi peggiorano la previsione sui dati mai visti"; r <- giro(cfg)
+    }
+    st <- r$st; lo <- r$lo; vl <- r$vl; cfr <- r$cfr
+    if (isTRUE(cfg$.scelta_passi) && !is.null(sp)) registra_scelta("8_logistica", sp, cfg)
     # il modello iniziale del report 1 (tutte le x candidate), misurato con lo stesso metro: e' lui il termine di confronto
     fo0 <- tryCatch({ vq <- .RM$quiet; .RM$quiet <- TRUE; on.exit(.RM$quiet <- vq, add = TRUE)
       d0 <- prepara_apprendi(div$build, cfg); f0 <- lmx(f_da_termini(y, x_iniziali(d0, y)), data = d0)
@@ -134,7 +146,9 @@ if (fase %in% c("lineare", "tutto")) {
     if (length(cfr) && !is.null(fo0$met)) { t1 <- cfr[[1]]; m0 <- fo0$met[colnames(t1)]; names(m0) <- colnames(t1)
       rownames(t1) <- sub("^tutte le x \\(prima della selezione\\)$", "dopo la preparazione (prima della selezione)", rownames(t1))
       i_n <- grep("^naive", rownames(t1)); t1 <- rbind(t1[i_n, , drop = FALSE], `iniziale (tutte le x candidate, report 1)` = m0, t1[-i_n, , drop = FALSE]); cfr[[1]] <- t1 }
-    if (length(cfr)) st$consegna <- tryCatch(scelta_consegna_bin(cfr[[1]], fo0$p %||% length(coef(lo$g_full)), length(coef(lo$g))), error = function(e) NULL)
+    if (length(cfr)) st$consegna <- tryCatch(scelta_consegna_bin(cfr[[1]], fo0$p %||% length(coef(lo$g_full)), length(coef(lo$g)), cfg), error = function(e) NULL)
+    if (!is.null(sp) && !is.null(fo0$met)) sp$valori <- c(iniziale = unname(errore_bin(t(fo0$met), cfg)), sp$valori)
+    if (length(cfr)) salva_esperienza(cfg, "binaria", nrow(st$d), fo0$p %||% length(coef(lo$g_full)), sp, unname(errore_bin(cfr[[1]], cfg)["naive (prevalenza)"]), st$consegna$chi)
     if (!is.null(st$consegna) && !is.null(fo0$modello)) st$consegna$modello0 <- fo0$modello
     saveRDS(list(st = st, div = div), file.path(cfg$output, "stato_lineare.rds"))
     saveRDS(list(lo = lo, ver = vl, confronti = cfr), file.path(cfg$output, "stato_logistica.rds"))
@@ -142,16 +156,28 @@ if (fase %in% c("lineare", "tutto")) {
     log_t("logistica completata (y binaria) in", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), "min"); quit(save = "no")
   }
   log_t("passi 0-7 sul campione di costruzione")
-  st <- costruisci_lineare(div$build, cfg, completo = TRUE)
-  ver <- cvr <- NULL
-  if (div$modo == "cv") {
-    log_t("verifica: convalida incrociata della procedura")
-    cvr <- cv_procedura(div$build, cfg, cfg$K_cv %||% 5)
-  } else if (length(div$val)) {
-    log_t("verifica sui dati mai visti")
-    ver <- verifica_lineare(st, div, cfg)
+  reg0 <- .RM$reg
+  giro <- function(cfg) {
+    st <- costruisci_lineare(div$build, cfg, completo = TRUE)
+    ver <- cvr <- NULL
+    if (div$modo == "cv") {
+      log_t("verifica: convalida incrociata della procedura")
+      cvr <- cv_procedura(div$build, cfg, cfg$K_cv %||% 5)
+    } else if (length(div$val)) {
+      log_t("verifica sui dati mai visti")
+      ver <- verifica_lineare(st, div, cfg)
+    }
+    list(st = st, ver = ver, cvr = cvr)
   }
+  r <- giro(cfg); sp <- scegli_passo(r$ver, r$cvr, cfg)
+  if (isTRUE(cfg$.scelta_passi) && !is.null(sp) && sp$passo != "finale") {     # rifatto fermandosi al passo che prevede meglio
+    log_t("obiettivo previsivo: rifaccio il modello fermandomi al passo", sp$passo)
+    .RM$reg <- reg0; cfg$fino_a <- sp$passo; cfg$.motivo_passo <- "obiettivo previsivo: i passi successivi peggiorano la previsione sui dati mai visti"; r <- giro(cfg)
+  }
+  st <- r$st; ver <- r$ver; cvr <- r$cvr
+  if (isTRUE(cfg$.scelta_passi) && !is.null(sp)) registra_scelta("9_verifica", sp, cfg)
   st$consegna <- tryCatch(scelta_consegna(st, ver, cvr, cfg), error = function(e) { message("scelta consegna: ", conditionMessage(e)); NULL })
+  salva_esperienza(cfg, "quantitativa", nrow(st$d), length(coef(st$fit0)), sp, if (is.null(st$consegna)) NA else st$consegna$ini[["MAE"]] / st$consegna$ini[["MASE"]], st$consegna$chi)
   log_t("diagnosi: forma o informazione?")
   tet <- tryCatch(diagnosi_tetto(st, div, cfg, cvr), error = function(e) { message("diagnosi tetto: ", conditionMessage(e)); NULL })
   saveRDS(list(st = st, div = div, ver = ver, cvr = cvr, d_full = d_full, tetto = tet), file.path(cfg$output, "stato_lineare.rds"))
@@ -194,7 +220,7 @@ if (fase == "tutto") {     # in "tutto" la logistica parte solo se serve; "logis
   if (dp_attivo) { sv$esegui <- TRUE; sv$motivi <- c(if (is.null(dp_tappo)) "modello a due parti: zero o positivo" else "modello a due parti: sopra il tappo", sv$motivi); sv$scelta <- "due_parti" }
   registra("8_logistica", "L.0", "serve la parte binaria?", if (length(sv$motivi)) paste(sv$motivi, collapse = "; ") else
            sprintf("nessun segnale (bimodalita' %.2f, zeri %.0f%%, nessuna soglia sostanziale)", sv$bc, 100 * sv$zeri),
-           "logistica solo con soglia sostanziale, y bimodale o massa di zeri (config: logistica = auto|si|no)",
+           "logistica solo se la domanda la chiede (soglia o evento), con y bimodale o massa di zeri (config: logistica = auto|si|no)",
            if (sv$esegui) "eseguita" else "saltata", if (identical(sv$scelta, "auto")) "PROPOSTA" else "UTENTE")
   if (!sv$esegui) { log_t("logistica saltata: nessun motivo per una y binaria (forzarla con logistica = 'si')"); fase <- "fine" }
   if (sv$esegui && is.null(cfg$decisioni$soglia_binaria) && sv$zeri >= 0.10 && sv$zeri <= 0.90) cfg$decisioni$soglia_binaria <- 0
@@ -215,10 +241,20 @@ if (fase %in% c("logistica", "tutto")) {
   it_lin <- grep(":", termini(st$fit4), value = TRUE)
   it_lin <- unname(sapply(it_lin, function(i) paste(sub("_og$", "", strsplit(i, ":")[[1]]), collapse = ":")))
   RL <- cfg$R_boot_logit %||% 999
-  lo <- logistica(st$d1, cfg$y, st$x1, cfg, it_lin, RL)
-  vl <- NULL
-  if (length(sl$div$val)) { log_t("verifica della logistica sui dati mai visti"); vl <- verifica_logistica(st, lo, sl$div) }
-  if (!is.null(sl$cvr)) { log_t("verifica della logistica: convalida della procedura"); vl <- cv_logistica(sl$cvr, sl$div$build, cfg, it_lin) }
+  giro_l <- function(cfg) {
+    lo <- logistica(st$d1, cfg$y, st$x1, cfg, it_lin, RL); vl <- passi <- NULL
+    if (length(sl$div$val)) { log_t("verifica della logistica sui dati mai visti"); vl <- verifica_logistica(st, lo, sl$div); passi <- confronti_binaria(st, lo, sl$div)[[1]] }
+    if (!is.null(sl$cvr)) { log_t("verifica della logistica: convalida della procedura"); vl <- cv_logistica(sl$cvr, sl$div$build, cfg, it_lin); passi <- attr(vl, "passi"); attr(vl, "passi") <- NULL }
+    list(lo = lo, vl = vl, passi = passi)
+  }
+  r <- giro_l(cfg); sp <- if (is.null(r$passi)) NULL else scegli_passo_logit(r$passi, cfg)
+  if (isTRUE(cfg$.scelta_passi) && is.null(cfg$fino_a_logit) && !is.null(sp) && sp$passo != "finale") {       # come per la y gia' binaria
+    log_t("obiettivo previsivo: rifaccio la logistica fermandomi a", sp$passo)
+    cfg$fino_a_logit <- sp$passo; cfg$.motivo_passo <- "obiettivo previsivo: i passi successivi peggiorano la previsione sui dati mai visti"; r <- giro_l(cfg)
+  }
+  lo <- r$lo; vl <- r$vl
+  if (isTRUE(cfg$.scelta_passi) && !is.null(sp)) registra_scelta("8_logistica", sp, cfg)
+  if (!is.null(sp)) salva_esperienza(cfg, "binaria", nrow(st$d1), length(coef(lo$g_full)), sp, unname(errore_bin(r$passi, cfg)["naive (prevalenza)"]), NA)
   saveRDS(list(lo = lo, ver = vl), file.path(cfg$output, "stato_logistica.rds"))
   md_add("# Regressione logistica - riepilogo automatico\n")
   md_add("\n## Decisioni da confermare (PROPOSTA)\n")

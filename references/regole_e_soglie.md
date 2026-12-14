@@ -29,6 +29,13 @@ Ogni riga dice cosa fa la pipeline, con che soglia, da dove viene la soglia e se
 | p-value onesti | con una verifica: formula ristimata sui soli casi non usati per scegliere; senza: test nel modello con tutte le candidate e forme fissate prima (spline a 3 gradi se ci sono ≥ 10 casi per parametro) | [F] Cox 1975; Harrell 2015 | AUTO |
 | ordinale, nominale, durata | curva o log se l'AIC scende di 10; selezione AIC; interazioni se l'SBC scende di 10, massimo 3 | [E], come nella logistica | AUTO |
 | errore guida | ordinale: RPS (sbagliare di due gradini costa più che di uno); nominale: log-loss; durata: Brier a tre orizzonti corretto per i casi non finiti | [F] Epstein 1969; Graf e altri 1999 | AUTO |
+| modello misto | con `gruppo`, almeno 5 unità e 1,5 righe per unità; parte fissa con l'AIC minimo tra i passi del corso; pendenza casuale se l'AIC scende di 10, tra le 3 x più legate a y che variano dentro le unità; scala di y in convalida interna; stima finale REML. A unità note vince se sbaglia meno, senza soglia del 2% | [F] Raudenbush e Bryk 2002; Gelman e Hill 2007; 10 [E] come nelle altre forme | AUTO |
+| unità nuove o note | la verifica imita l'uso: unità intere fuori, oppure righe fuori dentro ogni unità (`prevedi_per`) | [F] Roberts e altri 2017 | UTENTE |
+| serie: verifica | origine mobile, fino a 8 origini, orizzonte = quello della domanda; si consegna la media di ETS e ARIMA, salvo che un altro metodo sbagli almeno il 20% in meno | [F] Bates e Granger 1969, Hyndman e Athanasopoulos; 20% [E] (162) | AUTO |
+| serie: scala | logaritmo se λ di Guerrero < 0,5 | [F] Guerrero 1993 | AUTO |
+| serie: intervalli | limiti del modello riscalati sugli errori veri a origine mobile; copertura misurata lasciando fuori un'origine alla volta, segnalata oltre 7 punti | [F] conformal; 7 [E] | AUTO |
+| serie: memoria nei residui | Ljung-Box p < 0,01 | [F] | PROPOSTA |
+| autocorrelazione nel lineare | una riga per periodo, Ljung-Box p < 0,01 → errori standard di Newey-West | [F] Newey e West 1987 | PROPOSTA |
 | odds proporzionali | confronto fuori campione con la multinomiale: oltre il 2% di errore in meno → segnalato | [E] | PROPOSTA |
 | rischi proporzionali | `cox.zph`, p < 0,01 | [F] Grambsch e Therneau 1994 | PROPOSTA |
 | casi informativi | meno di 10 eventi per parametro candidato → segnalato | [F] Harrell 2015 | PROPOSTA |

@@ -1,0 +1,19 @@
+{
+  "dati": "data/22_seatbelts.csv.gz",
+  "y": "drivers",
+  "tipo_y": "serie",
+  "tempo": "anno + (mese - 1) / 12",
+  "escludi": [
+    "anno",
+    "mese"
+  ],
+  "frequenza": 12,
+  "orizzonte": 12,
+  "note_in_anticipo": [
+    "law"
+  ],
+  "contesto": {
+    "domanda": "Quanti automobilisti moriranno o resteranno feriti gravemente nei prossimi 12 mesi, con la legge sulle cinture?"
+  },
+  "obiettivo": "previsivo"
+}

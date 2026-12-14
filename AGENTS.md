@@ -51,11 +51,14 @@ Run everything from the repository root. One JSON config per dataset (start from
   binomial regression on the same unseen cases. Random forests, boosting and neural networks are out of scope.
 - Always give the prediction interval with a prediction, and call "not certain" what the honest p-values do
   not confirm. New cases: `Rscript scripts/rm_prevedi.R <output> new.csv predictions.csv`.
-- `tipo_y`: `conteggio` (`esposizione`), `ordinale` (`livelli_y`), `nominale`, `durata` (`colonna_evento`).
+- `tipo_y`: `conteggio` (`esposizione`), `ordinale` (`livelli_y`), `nominale`, `durata` (`colonna_evento`),
+  `serie` (`tempo`, `frequenza`, `orizzonte`, `note_in_anticipo`: only variables whose future is known).
+- Repeated units (`gruppo`): ask whether predictions are for new units or for units already in the data
+  (`prevedi_per`: `unita_nuove` / `unita_note`); the answer changes both the winner and the stated error.
 
 ## Changing the code
 
-- Read `references/lezioni_apprese.md` first: 159 numbered lessons, each from a real failure.
+- Read `references/lezioni_apprese.md` first: 166 numbered lessons, each from a real failure.
 - **Never edit a script while an R process that uses it is running**: Rscript reads the file as it
   executes, and a half-edited file produces meaningless errors.
 - After any change to `scripts/`, run the regression suite and compare with the reference:

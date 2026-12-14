@@ -471,7 +471,10 @@
     "lambda": 1,
     "parametri": 3,
     "n_costruzione": 146,
-    "termini": ["Age_og", "Eth"],
+    "termini": [
+      "Age_og",
+      "Eth"
+    ],
     "MAE": 11.088602,
     "RMSE": 15.708118,
     "R2": 0.05951,
@@ -488,7 +491,13 @@
     "nome": "c18_wvs",
     "esito": "ok",
     "minuti": 0.42,
-    "termini": ["age", "countryNorway", "countrySweden", "countryUSA", "genderfemale"],
+    "termini": [
+      "age",
+      "countryNorway",
+      "countrySweden",
+      "countryUSA",
+      "genderfemale"
+    ],
     "MAE": 0.182273,
     "consegnato": "finale",
     "err_consegnato": 0.182273,
@@ -498,7 +507,18 @@
     "nome": "c19_beps",
     "esito": "ok",
     "minuti": 0.58,
-    "termini": ["(Intercept)", "Blair", "Europe", "Europe:political.knowledge", "Hague", "Kennedy", "age", "economic.cond.household", "economic.cond.national", "political.knowledge"],
+    "termini": [
+      "(Intercept)",
+      "Blair",
+      "Europe",
+      "Europe:political.knowledge",
+      "Hague",
+      "Kennedy",
+      "age",
+      "economic.cond.household",
+      "economic.cond.national",
+      "political.knowledge"
+    ],
     "MAE": 0.750649,
     "consegnato": "finale",
     "err_consegnato": 0.750649,
@@ -508,10 +528,50 @@
     "nome": "c20_gbsg",
     "esito": "ok",
     "minuti": 0.21,
-    "termini": ["grade", "hormon", "log(nodes)", "pgr", "size", "splines::ns(age, knots = c(48, 59), Boundary.knots = c(21, 80))1", "splines::ns(age, knots = c(48, 59), Boundary.knots = c(21, 80))2", "splines::ns(age, knots = c(48, 59), Boundary.knots = c(21, 80))3"],
+    "termini": [
+      "grade",
+      "hormon",
+      "log(nodes)",
+      "pgr",
+      "size",
+      "splines::ns(age, knots = c(48, 59), Boundary.knots = c(21, 80))1",
+      "splines::ns(age, knots = c(48, 59), Boundary.knots = c(21, 80))2",
+      "splines::ns(age, knots = c(48, 59), Boundary.knots = c(21, 80))3"
+    ],
     "MAE": 0.147952,
     "consegnato": "finale",
     "err_consegnato": 0.147952,
     "err_corso": 0.147952
+  },
+  "c21_sleepstudy": {
+    "nome": "c21_sleepstudy",
+    "esito": "ok",
+    "minuti": 0.08,
+    "lambda": 0,
+    "parametri": 2,
+    "n_costruzione": 180,
+    "termini": "Days",
+    "MAE": 36.092672,
+    "RMSE": 47.62493,
+    "R2": 0.281167,
+    "MASE": 0.800432,
+    "MAE_iniziale": 36.603358,
+    "R2_iniziale": 0.27717,
+    "consegnato": "misto",
+    "err_consegnato": 19.742768,
+    "err_corso": 36.092672,
+    "copertura": 0.923889,
+    "proposte": 4
+  },
+  "c22_seatbelts": {
+    "nome": "c22_seatbelts",
+    "esito": "ok",
+    "minuti": 0.87,
+    "termini": "consegnato: media",
+    "MAE": 138.021127,
+    "consegnato": "media",
+    "err_consegnato": 138.021127,
+    "err_corso": 116.418164,
+    "copertura": 0.875
   }
 }

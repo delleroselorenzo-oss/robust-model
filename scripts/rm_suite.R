@@ -37,6 +37,8 @@ estrai <- function(r) {
   e <- list(nome = r$nome, esito = if (r$rc == 0) "ok" else "ERRORE", minuti = r$minuti)
   ff <- file.path(r$out, "stato_famiglia.rds")         # categorie e durate: l'errore guida sta nella colonna MAE
   if (file.exists(ff)) { s <- readRDS(ff); e$termini <- sort(unique(s$coef$termine)); e$MAE <- s$tab["finale", 1]; e$consegnato <- s$chi; e$err_consegnato <- s$tab[s$chi, 1]; e$err_corso <- s$tab[s$base, 1]; return(e) }
+  fs <- file.path(r$out, "stato_serie.rds")
+  if (file.exists(fs)) { s <- readRDS(fs); e$termini <- paste("consegnato:", s$chi); e$MAE <- s$tab[s$chi, s$guida]; e$consegnato <- s$chi; e$err_consegnato <- e$MAE; e$err_corso <- s$tab["corso", s$guida]; e$copertura <- s$cop; return(e) }
   f <- file.path(r$out, "stato_lineare.rds"); if (!file.exists(f)) return(e)
   s <- readRDS(f); st <- s$st
   if (isTRUE(st$binaria)) {              # y binaria nativa: termini e AUC della logistica

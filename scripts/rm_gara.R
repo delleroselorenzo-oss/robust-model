@@ -4,12 +4,13 @@
 #     elastic    elastic net: tiene le x e ne riduce il peso (ridge, lasso e via di mezzo); curve e interazioni se aiutano
 #     gam        una curva liscia per ogni quantitativa, spinta a zero se inutile
 #     conteggi   solo se y conta eventi: regressione binomiale negativa (log), con offset per l'esposizione
+#     misto      solo con unita' ripetute (config gruppo): effetto casuale di ogni unita', con pendenze diverse se servono
 #   Stessi casi mai visti per tutti. Un concorrente vince solo se migliora di oltre il 2% E di oltre un errore
 #   standard della differenza caso per caso (regola di un errore standard: Breiman et al. 1984; Hastie et al., ESL 7.10)
 ######################################################################
 nomi_gara <- c(iniziale = "iniziale (tutte le x, com'erano)", finale = "percorso del corso", conteggi = "binomiale negativa (conteggi)",
-               elastic = "elastic net (pesi ridotti)", gam = "GAM (curve lisce)")
-for (p in c("glmnet", "mgcv", "survival")) suppressWarnings(suppressPackageStartupMessages(requireNamespace(p, quietly = TRUE)))   # registra i metodi predict()
+               misto = "modello misto (effetto di ogni unita')", elastic = "elastic net (pesi ridotti)", gam = "GAM (curve lisce)")
+for (p in c("glmnet", "mgcv", "survival", "lme4")) suppressWarnings(suppressPackageStartupMessages(requireNamespace(p, quietly = TRUE)))   # registra i metodi predict()
 usa_gara <- function(cfg) !isFALSE(cfg$concorrenti) && requireNamespace("glmnet", quietly = TRUE)
 
 # y che conta eventi: intera, >= 0, asimmetrica e con valori piccoli (assenze, visite, incidenti)
@@ -104,9 +105,46 @@ stima_conteggi <- function(d2, y, termini_l, cfg) {
   if (is.null(best)) return(NULL)
   list(metodo = "conteggi", tipo = "conteggio", fit = best, media = mean(d2[[y]]), attive = length(coef(best)))
 }
+# MODELLO MISTO: le righe della stessa unita' si somigliano. Intercetta casuale per unita' (ristretta verso la media: poche righe =
+# poco credito) e pendenza casuale se l'AIC scende di 10. Parte fissa: tra i termini del percorso del corso e tutte le x, l'AIC minimo.
+# Unita' gia' vista = si usa il suo effetto; unita' nuova = effetto zero, resta la parte fissa (Raudenbush e Bryk 2002; Gelman e Hill 2007)
+stima_misto <- function(d, y, tipo, termini_l, lam, cfg) {
+  # scala di y: con l'effetto di unita' la scala giusta puo' non essere quella del lineare. Convalida interna sulla scala di y, righe
+  # tenute fuori dentro le unita'; si cambia solo se l'errore scende di oltre il 2%
+  if (tipo != "binaria" && is.null(cfg$decisioni$lambda)) { yy <- d[[y]]; l <- unique(c(lam, 1, if (min(yy) >= 0) 0.5, if (min(yy) > 0) 0 else if (min(yy) == 0 && skew(yy) > 1) 0.25))
+    if (length(l) > 1) { un <- .RM$unita_note; .RM$unita_note <- TRUE; set.seed(1); fo <- fold_di(rownames(d), 3); .RM$unita_note <- un
+      e <- vapply(l, function(a) { p <- rep(NA_real_, length(yy)); for (k in 1:3) { m <- stima_misto_uno(d[fo != k, ], y, tipo, termini_l, a, cfg); if (is.null(m)) return(Inf); p[fo == k] <- prevedi_misto(m, d[fo == k, ]) }; errore_guida(yy, p, cfg) }, 0)
+      if (any(is.finite(e)) && min(e) < 0.98 * e[1]) lam <- l[which.min(e)] } }
+  stima_misto_uno(d, y, tipo, termini_l, lam, cfg)
+}
+stima_misto_uno <- function(d, y, tipo, termini_l, lam, cfg) {
+  g <- gruppi_di(rownames(d)); if (is.null(g) || !requireNamespace("lme4", quietly = TRUE)) return(NULL); u <- length(unique(g)); if (u < 5 || length(g) / u < 1.5) return(NULL)
+  bin <- tipo == "binaria"; d$.g <- factor(g); d$.ym <- if (bin) d[[y]] else ytrasf(d[[y]], lam); if (!".w" %in% names(d)) d$.w <- 1
+  ctr <- if (bin) lme4::glmerControl(calc.derivs = FALSE, check.conv.singular = "ignore") else lme4::lmerControl(calc.derivs = FALSE, check.conv.singular = "ignore")
+  f <- function(fis, cas, reml = FALSE) { fo <- as.formula(paste(".ym ~", paste(c(if (length(fis)) fis else "1", cas), collapse = " + ")))
+    tryCatch(suppressWarnings(suppressMessages(if (bin) do.call(lme4::glmer, list(formula = fo, data = d, family = binomial, control = ctr, nAGQ = if (nrow(d) > 3000) 0 else 1)) else do.call(lme4::lmer, list(formula = fo, data = d, REML = reml, control = ctr, weights = as.name(".w"))))), error = function(e) NULL) }
+  termini_l <- unique(lapply(termini_l, function(t) t[vapply(t, function(z) all(var_base(z) %in% names(d)), logical(1))])); M <- lapply(termini_l, f, cas = "(1 | .g)"); a <- vapply(M, function(m) if (is.null(m)) Inf else AIC(m), 0); if (!any(is.finite(a))) return(NULL)
+  fis <- termini_l[[which.min(a)]]; m <- M[[which.min(a)]]; best <- min(a); cas <- "(1 | .g)"; sc <- list(); pend <- character()
+  # pendenze: solo x quantitative o 0/1 che variano DENTRO le unita'. Standardizzate, altrimenti la stima non converge
+  vb <- unique(unlist(lapply(fis, var_base))); vb <- vb[filtra(d[vb], is.numeric)]; dentro <- vapply(vb, function(v) mean(tapply(d[[v]], d$.g, function(z) length(unique(z)) > 1)), 0); vb <- vb[dentro > 0.5]
+  if (length(vb) && length(g) / u >= 3) { w <- vapply(vb, function(v) abs(cor(d[[v]], d$.ym)), 0); w[!is.finite(w)] <- 0
+    for (v in head(vb[order(-w)], 3)) { s <- c(mean(d[[v]]), sd(d[[v]])); if (!isTRUE(s[2] > 0)) next; nv <- paste0(".s_", v); d[[nv]] <- (d[[v]] - s[1]) / s[2]
+      k <- sprintf("(1 + %s | .g)", paste(paste0(".s_", c(pend, v)), collapse = " + ")); mm <- f(fis, k)
+      if (!is.null(mm) && AIC(mm) < best - 10) { best <- AIC(mm); m <- mm; cas <- k; pend <- c(pend, v); sc[[v]] <- s } } }
+  if (!bin) m <- f(fis, cas, TRUE) %||% m                       # REML per la stima finale: varianze meno distorte
+  fi <- as.numeric(predict(m, re.form = NA)); co <- as.numeric(predict(m)); vc <- as.data.frame(lme4::VarCorr(m)); v0 <- vc$vcov[vc$grp == ".g" & vc$var1 == "(Intercept)" & is.na(vc$var2)][1]; ve <- if (bin) pi^2 / 3 else sigma(m)^2
+  list(metodo = "misto", tipo = tipo, fit = m, info = info_x(d, unique(unlist(lapply(fis, var_base)))), scala = lam, sc = sc, res_note = if (bin) NULL else d$.ym - co, res_nuove = if (bin) NULL else d$.ym - fi,
+       unita = levels(d$.g), icc = v0 / (v0 + ve), pendenze = pend, fissi = fis, attive = length(fis))
+}
+prevedi_misto <- function(o, dn) {
+  g <- as.character(gruppi_di(rownames(dn)) %||% rep(".nuova", nrow(dn))); if (length(o$info$x)) dn <- allinea(dn, o$info); nota <- g %in% o$unita; dn$.g <- ifelse(nota, g, ".nuova"); for (v in names(o$sc)) dn[[paste0(".s_", v)]] <- (dn[[v]] - o$sc[[v]][1]) / o$sc[[v]][2]
+  p <- as.numeric(predict(o$fit, dn, allow.new.levels = TRUE, type = "response")); if (o$tipo == "binaria") return(p); out <- p
+  for (k in c(TRUE, FALSE)) if (any(nota == k)) out[nota == k] <- yinv(p[nota == k], o$scala, if (k) o$res_note else o$res_nuove); out
+}
 # previsione sulla scala di y (o probabilita'); mai NA
 prevedi_conc <- function(o, dn) {
   if (o$metodo == "conteggi") { p <- as.numeric(prevedi_sicuro(o$fit, dn)); p[!is.finite(p)] <- o$media; return(p) }
+  if (o$metodo == "misto") return(prevedi_misto(o, dn))
   dn <- allinea(dn, o$info)
   if (o$metodo == "gam") { p <- as.numeric(predict(o$fit, dn, type = "response")); return(if (o$tipo == "quantitativa") yinv(p, o$scala, o$res) else p) }
   X <- matrice_x(dn, o$info, o$livello); if (".zero" %in% o$colonne) X <- cbind(X, `.zero` = 0)
@@ -114,10 +152,12 @@ prevedi_conc <- function(o, dn) {
   if (o$scala %in% c("binomial", "poisson")) return(as.numeric(predict(o$fit, X, s = o$s, type = "response", newoffset = if (o$scala == "poisson") off else NULL)))
   yinv(as.numeric(predict(o$fit, X, s = o$s)), as.numeric(o$scala), o$res)
 }
-stima_concorrenti <- function(st, cfg, tipo, quali = c("conteggi", "elastic", "gam"), dati = NULL, y = st$y, lo = NULL) {
+stima_concorrenti <- function(st, cfg, tipo, quali = c("conteggi", "misto", "elastic", "gam"), dati = NULL, y = st$y, lo = NULL) {
   d <- dati %||% st$d_imp; x <- setdiff(x_iniziali(d, y), c(st$y, ".yb", ".yt", grep("_og$", names(d), value = TRUE))); x <- intersect(x, names(st$d_imp)); out <- list()
   proc <- if (tipo == "binaria") lo$g else st$fit4
   if ("conteggi" %in% quali && tipo == "conteggio") out$conteggi <- stima_conteggi(dati %||% st$d2, y, list(termini(st$fit2), termini(st$fit3), st$x1), cfg)
+  if ("misto" %in% quali && !is.null(.RM$gruppi)) { dm <- dati %||% (if (tipo == "binaria") lo$d else st$d2); tl <- if (tipo == "binaria") list(termini(lo$g_full), termini(lo$g)) else list(termini(st$fit2), termini(st$fit3), termini(st$fit4), st$x1)
+    out$misto <- tryCatch(stima_misto(dm, y, if (tipo == "conteggio") "quantitativa" else tipo, tl, st$lambda %||% 1, cfg), error = function(e) { message("modello misto: ", conditionMessage(e)); NULL }) }
   if ("elastic" %in% quali) out$elastic <- tryCatch(stima_elastic(d, y, x, tipo, cfg, st$lambda %||% 1), error = function(e) { message("elastic net: ", conditionMessage(e)); NULL })
   if ("gam" %in% quali) { sc <- suppressWarnings(as.numeric(out$elastic$scala %||% st$scala_gam %||% st$lambda %||% 1)); if (!is.finite(sc)) sc <- 1
     ex <- if (is.null(proc)) character() else grep(":", termini(proc), value = TRUE)
@@ -171,7 +211,11 @@ scegli_da_perdite <- function(L, base, conc, rad = identity) {
   list(chi = chi, base = base, errori = rad(m), diff = diff)
 }
 scegli_gara <- function(P, base, cfg, tipo) { L <- perdite(P, cfg, tipo); rownames(L) <- rownames(P)
-  scegli_da_perdite(L, base, intersect(c("conteggi", "elastic", "gam"), colnames(L)), if (tipo != "binaria" && identical(cfg$metrica, "media")) sqrt else identity) }
+  rad <- if (tipo != "binaria" && identical(cfg$metrica, "media")) sqrt else identity; cn <- intersect(c("conteggi", "misto", "elastic", "gam"), colnames(L)); s <- scegli_da_perdite(L, base, cn, rad)
+  # casi nuovi di unita' note: ignorare l'unita' sarebbe il modello sbagliato, e il misto si legge come il lineare. Niente soglia:
+  # basta che sbagli meno. Gli altri devono battere lui (lezione 161)
+  if (isTRUE(.RM$unita_note) && "misto" %in% cn && s$errori[["misto"]] < s$errori[[base]]) s$chi <- scegli_da_perdite(L, "misto", setdiff(cn, c("misto", "conteggi")), rad)$chi
+  s }
 gara <- function(st, div, cfg, cvr = NULL, lo = NULL, tipo = "quantitativa", base = "finale", dove = NULL) {
   F <- if (tipo == "binaria") "8_logistica" else "9_verifica"; ps <- if (tipo == "binaria") "L.13" else "9.10"
   P <- corri_gara(pezzi_gara(st, div, cvr, dove, lo), cfg, tipo); if (nrow(P) < 20) return(NULL)
@@ -226,7 +270,7 @@ wald_var <- function(m, nomi, V) { b <- coef(m); as <- attr(model.matrix(m), "as
 p_onesti <- function(st, div, cfg, m_fin, lo = NULL) {
   bin <- !is.null(lo); F <- if (bin) "8_logistica" else "9_verifica"; vb <- function(m) vcovHC(m, type = "HC1"); vv <- function(m) if (bin) vb(m) else vc_rob(m)
   x <- unique(sub("_og$", "", unlist(lapply(termini(m_fin), var_base)))); if (!length(x)) return(NULL); vq <- .RM$quiet
-  if (length(div$val)) { .RM$quiet <- TRUE; dv <- do.call(rbind, lapply(div$val, function(z) if (bin) applica_logit(z, st, lo) else applica_stato(z, st))); .RM$quiet <- vq
+  if (length(div$val)) { .RM$quiet <- TRUE; dv <- do.call(rbind, unname(lapply(div$val, function(z) if (bin) applica_logit(z, st, lo) else applica_stato(z, st)))); .RM$quiet <- vq
     f <- formula(if (bin) lo$g else st$fit4); m <- tryCatch(suppressWarnings(if (bin) glmx(f, droplevels(dv)) else lmx(f, droplevels(dv))), error = function(e) NULL); come <- sprintf("formula ristimata sui soli %d casi che non hanno partecipato alla scelta", nrow(dv))
   } else { d <- st$d_imp; if (bin) d$.yb <- evento_binario(d, st$y, lo$soglia, lo$evento %||% ""); xx <- setdiff(x_iniziali(d, st$y), ".yb")
     # forma decisa prima di guardare y: curva (spline a 3 gradi) per ogni quantitativa se i dati bastano, retta altrimenti
@@ -251,11 +295,11 @@ prevedi_modello <- function(mc, dv, quale = "consegnato") { o <- if (quale == "c
 prepara_consegna <- function(st, div, cfg, ga, m_fin, lo = NULL) {
   tipo <- ga$tipo; bin <- tipo == "binaria"; vq <- .RM$quiet; .RM$quiet <- TRUE; on.exit(.RM$quiet <- vq); ap <- function(z) if (bin) applica_logit(z, st, lo) else applica_stato(z, st)
   yn <- if (bin) ".yb" else st$y; d0 <- st$d_imp; if (bin) d0$.yb <- evento_binario(d0, st$y, lo$soglia, lo$evento %||% "")
-  d2 <- if (bin) lo$d else st$d2; nuovi <- if (length(div$val)) do.call(rbind, lapply(div$val, ap)) else NULL
+  d2 <- if (bin) lo$d else st$d2; nuovi <- if (length(div$val)) do.call(rbind, unname(lapply(div$val, ap))) else NULL
   unisci <- function(d) { if (is.null(nuovi)) return(d); k <- intersect(names(d), names(nuovi)); r <- rbind(d[k], nuovi[k]); rownames(r) <- c(rownames(d), rownames(nuovi)); r }
   max_r <- 20000; tutti <- function(d) { d <- unisci(d); if (nrow(d) > max_r) { set.seed(1); d <- d[sort(sample(nrow(d), max_r)), ] }; d }
   fit_di <- function(chi) if (chi == "finale") m_fin else if (chi == "iniziale") { xi <- setdiff(x_iniziali(d0, st$y), ".yb"); if (bin) suppressWarnings(glmx(f_da_termini(".yb", xi), unisci(d0))) else lmx(formula(st$fit0), unisci(d0)) } else {
-    s2 <- st; s2$scala_gam <- ga$scala; r <- stima_concorrenti(s2, cfg, tipo, quali = if (chi == "gam") c("elastic", "gam") else chi, dati = tutti(if (chi == "conteggi") d2 else d0), y = yn, lo = lo); r[[chi]] }
+    s2 <- st; s2$scala_gam <- ga$scala; r <- stima_concorrenti(s2, cfg, tipo, quali = if (chi == "gam") c("elastic", "gam") else chi, dati = tutti(if (chi %in% c("conteggi", "misto")) d2 else d0), y = yn, lo = lo); r[[chi]] }
   m <- fit_di(ga$chi); chi <- ga$chi; if (is.null(m)) { chi <- ga$base; m <- fit_di(chi) }
   lim <- if (bin) c(0, 1) else { r <- range(d0[[st$y]]); c(if (r[1] >= 0) 0 else -Inf, Inf) }
   sm <- stato_minimo(st); sm$d_imp <- d0; cfg$.etichette_usate <- .RM$etichette_usate
@@ -283,8 +327,15 @@ leggi_modello <- function(mc, div, cfg, max_n = 1500) {
 
 # l'esito della gara si aggiunge alla riga di esperienza.csv: col tempo dice quando conviene ogni metodo
 esperienza_gara <- function(cfg, ga, tipo_riga) { f <- file.path(cfg$output, "esperienza.csv"); if (!file.exists(f)) return(invisible()); e <- read.csv(f, stringsAsFactors = FALSE); i <- which(e$tipo == tipo_riga); if (!length(i)) return(invisible())
-  for (k in c("conteggi", "elastic", "gam")) { if (!paste0("gara_", k) %in% names(e)) e[[paste0("gara_", k)]] <- NA_real_; if (k %in% rownames(ga$tab)) e[[paste0("gara_", k)]][i] <- ga$tab[k, ga$guida] }
+  for (k in c("conteggi", "misto", "elastic", "gam")) { if (!paste0("gara_", k) %in% names(e)) e[[paste0("gara_", k)]] <- NA_real_; if (k %in% rownames(ga$tab)) e[[paste0("gara_", k)]][i] <- ga$tab[k, ga$guida] }
   if (!"gara_corso" %in% names(e)) e$gara_corso <- NA_real_; e$gara_corso[i] <- ga$tab[ga$base, ga$guida]; e$consegnato[i] <- ga$chi; write.csv(e, f, row.names = FALSE) }
+# quanto pesa l'unita': quota di varianza tra unita' e pendenze che cambiano da un'unita' all'altra. Vale per ogni obiettivo
+racconta_misto <- function(st, cfg, lo, tipo, mc) {
+  vq <- .RM$quiet; .RM$quiet <- TRUE; m <- if (mc$chi == "misto") mc$modello else stima_concorrenti(st, cfg, tipo, quali = "misto", dati = if (tipo == "binaria") lo$d else NULL, y = if (tipo == "binaria") ".yb" else st$y, lo = lo)$misto; .RM$quiet <- vq; if (is.null(m)) return(NULL)
+  s <- as.data.frame(lme4::VarCorr(m$fit)); pe <- lapply(m$pendenze, function(v) { b <- tryCatch({ a <- m$fit; dn <- eval(a@call$data); eps <- 1e-3 * m$sc[[v]][2]; d1 <- dn; d1[[v]] <- d1[[v]] + eps; mean(predict(a, d1, re.form = NA) - predict(a, dn, re.form = NA)) / eps }, error = function(e) NA); data.frame(variabile = v, effetto_medio = b, sd_tra_unita = s$sdcor[s$grp == ".g" & s$var1 == paste0(".s_", v) & is.na(s$var2)][1] / m$sc[[v]][2]) })
+  pe <- do.call(rbind, pe); registra(if (tipo == "binaria") "8_logistica" else "9_verifica", "9.15", "quanto conta l'unita'", sprintf("%d unita'; a parita' di x il %.0f%% della variabilita' rimasta e' tra unita'%s", length(m$unita), 100 * m$icc, if (length(m$pendenze)) paste0("; l'effetto di ", paste(m$pendenze, collapse = ", "), " cambia da unita' a unita'") else ""),
+    "modello misto con intercetta casuale; pendenza casuale se l'AIC scende di 10", if (length(m$pendenze)) "un solo numero per quell'effetto e' una media: dire quanto varia tra le unita'" else if (isTRUE(m$icc > 0.1)) "le unita' differiscono per ragioni che le x non spiegano" else "le x spiegano quasi tutte le differenze tra unita'", "AUTO")
+  list(icc = m$icc, n = length(m$unita), pendenze = pe, note = isTRUE(.RM$unita_note)) }
 # dopo la scelta iniziale/finale: gara, consegna, intervalli, p-value onesti. Aggiorna st$consegna
 gara_e_consegna <- function(st, div, cfg, cvr = NULL, lo = NULL, m_fin, tipo, dove = NULL) {
   bin <- tipo == "binaria"; base <- st$consegna$chi %||% "finale"
@@ -292,13 +343,14 @@ gara_e_consegna <- function(st, div, cfg, cvr = NULL, lo = NULL, m_fin, tipo, do
     "i conteggi hanno varianza che cresce con la media: in gara entra anche la regressione binomiale negativa", "config tipo_y = \"quantitativa\" per escluderla; `esposizione` se i casi sono osservati per tempi diversi", "AUTO")
   ga <- gara(st, div, cfg, cvr, lo, tipo, base, dove); if (is.null(ga)) return(st)
   mc <- prepara_consegna(st, div, cfg, ga, m_fin, lo); ga$chi <- mc$chi; if (!bin) registra_intervalli(mc$intervalli, st$y)
+  if (!is.null(.RM$gruppi)) st$misto <- tryCatch(racconta_misto(st, cfg, lo, tipo, mc), error = function(e) { message("unita': ", conditionMessage(e)); NULL })
   st$p_onesti <- tryCatch(p_onesti(st, div, cfg, m_fin, lo), error = function(e) { message("p-value onesti: ", conditionMessage(e)); NULL })
   if (!isTRUE(cfg$veloce)) st$lettura <- tryCatch(leggi_modello(mc, div, cfg), error = function(e) { message("lettura del modello: ", conditionMessage(e)); NULL })
   esperienza_gara(cfg, ga, if (bin) "binaria" else "quantitativa")
   if (tipo == "conteggio" && "conteggi" == mc$chi) st$irr <- mc$modello$fit
   st$gara <- ga[c("tab", "chi", "base", "migliore", "diff", "guida", "tipo")]; st$gara$n <- nrow(ga$P); st$intervalli <- mc$intervalli
   if (mc$chi != base) { st$consegna$chi <- mc$chi; st$consegna$cons <- ga$tab[mc$chi, ]; st$consegna$base <- ga$tab[base, ]; st$consegna$nome <- nomi_gara[[mc$chi]]
-    st$consegna$motivo <- sprintf("nella gara tra metodi sbaglia il %.0f%% in meno del miglior modello del percorso del corso, oltre il margine del caso", 100 * ga$diff[mc$chi, "guadagno"]) }
+    st$consegna$motivo <- sprintf("nella gara tra metodi sbaglia il %.0f%% in meno del miglior modello del percorso del corso, %s", 100 * ga$diff[mc$chi, "guadagno"], if (mc$chi == "misto" && isTRUE(.RM$unita_note)) "perche' usa la storia di ogni unita'" else "oltre il margine del caso") }
   st
 }
 

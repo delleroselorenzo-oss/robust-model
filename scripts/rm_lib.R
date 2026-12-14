@@ -477,7 +477,7 @@ prepara_base <- function(d, cfg) {
   # unita' (gruppo): righe della stessa unita' (la stessa miscela di calcestruzzo provata a 3, 28, 90 giorni)
   # non sono indipendenti. Verifica, convalida e bootstrap lavorano per unita', gli SE sono cluster-robusti.
   # Il gruppo non e' un predittore: vive in .RM$gruppi, indicizzato per nome di riga
-  .RM$gruppi <- NULL
+  .RM$gruppi <- NULL; .RM$unita_note <- identical(cfg$prevedi_per, "unita_note")
   if (!is.null(cfg$gruppo) && nzchar(cfg$gruppo)) {
     g <- as.character(eval(parse(text = cfg$gruppo), envir = d, enclos = environment()))
     .RM$gruppi <- setNames(g, rownames(d))
@@ -1883,6 +1883,9 @@ campione_strat <- function(idx, k, yv) {         # stratificato per decili di y:
   unlist(lapply(split(seq_along(idx), g), function(ii) idx[ii[sample.int(length(ii), max(1, round(k * length(ii) / length(idx))))]]))
 }
 
+# con unita' ripetute la domanda puo' essere su unita' NUOVE (default: unita' intere tenute fuori) o su casi nuovi di unita' NOTE
+# (config prevedi_per = "unita_note": righe tenute fuori dentro ogni unita'). La verifica deve imitare l'uso vero (lezione 160)
+gr_div <- function() if (isTRUE(.RM$unita_note)) NULL else .RM$gruppi
 dividi <- function(d, cfg) {
   F <- "0_divisione"; reset_fase(F); y <- cfg$y; n <- nrow(d)
   set.seed(cfg$seed %||% 1234)
@@ -1904,7 +1907,7 @@ dividi <- function(d, cfg) {
     modo <- "temporale"
     descr <- sprintf("costruzione: %d righe del periodo < %s (su %d); verifica stessa epoca: %d; verifica futuro (>= %s): %d",
                      length(build), format(taglio), length(passato), length(val$stessa_epoca), format(taglio), length(val$futuro))
-  } else if (!is.null(.RM$gruppi) && n / length(unique(gruppi_di(rownames(d)))) >= 3 &&
+  } else if (!is.null(gr_div()) && n / length(unique(gruppi_di(rownames(d)))) >= 3 &&
              (function() { g <- gruppi_di(rownames(d)); length(unique(g)) - opp * p < max(50, 0.2 * length(unique(g))) })()) {
     # pannello (3+ righe per unita'): il campione si misura in unita', non in righe. Energia: 2.000 righe
     # erano 101 paesi su 174, e aggiungere paesi abbassava l'errore dell'11% (lezione 127). Se le unita' non
@@ -1913,12 +1916,12 @@ dividi <- function(d, cfg) {
     build <- seq_len(n); modo <- "cv"
     descr <- sprintf("%d unita' ripetute (%.0f righe per unita'): troppo poche per dividere (%d parametri candidati x %d unita'); si costruisce su tutte e la precisione si stima con la convalida della procedura per unita'",
                      length(unique(gruppi_di(rownames(d)))), n / length(unique(gruppi_di(rownames(d)))), p, opp)
-  } else if (!is.null(.RM$gruppi) && n / length(unique(gruppi_di(rownames(d)))) >= 3) {
+  } else if (!is.null(gr_div()) && n / length(unique(gruppi_di(rownames(d)))) >= 3) {
     # pannello con molte unita': si estraggono 40 unita' per parametro, il resto e' verifica su unita' mai viste
     g <- gruppi_di(rownames(d)); u <- sample(unique(g)); ub <- head(u, opp * p)
     build <- which(g %in% ub); i <- cap(setdiff(seq_len(n), build)); val$verifica <- i
     modo <- "casuale"; descr <- sprintf("costruzione: %d righe (%d unita' intere, %d per parametro); verifica: %d righe di unita' mai viste", length(build), length(ub), opp, length(i))
-  } else if (!is.null(.RM$gruppi) && n - n_t >= max(1000, 0.2 * n)) {
+  } else if (!is.null(gr_div()) && n - n_t >= max(1000, 0.2 * n)) {
     # per unita': si estraggono unita' intere fino a circa n_t righe
     g <- gruppi_di(rownames(d)); u <- sample(unique(g)); cum <- cumsum(table(g)[u]); ub <- u[cum <= n_t]
     build <- which(g %in% ub); i <- cap(setdiff(seq_len(n), build)); val$verifica <- i
@@ -1926,7 +1929,7 @@ dividi <- function(d, cfg) {
   } else if (n - n_t >= max(1000, 0.2 * n)) {
     build <- campione_strat(seq_len(n), n_t, d[[y]]); i <- cap(setdiff(seq_len(n), build)); val$verifica <- i
     modo <- "casuale"; descr <- sprintf("costruzione: %d righe (campione stratificato per y); verifica: %d righe mai viste", length(build), length(i))
-  } else if (0.8 * n >= 15 * p && 0.2 * n >= (cfg$min_verifica %||% 1000) && !is.null(.RM$gruppi)) {
+  } else if (0.8 * n >= 15 * p && 0.2 * n >= (cfg$min_verifica %||% 1000) && !is.null(gr_div())) {
     g <- gruppi_di(rownames(d)); u <- unique(g); ub <- sample(u, round(0.8 * length(u)))
     build <- which(g %in% ub); i <- setdiff(seq_len(n), build); val$verifica <- i
     modo <- "casuale"; descr <- sprintf("costruzione: %d righe (80%% delle unita'); verifica: %d righe di unita' mai viste", length(build), length(i))
@@ -1957,7 +1960,7 @@ dividi <- function(d, cfg) {
   fat <- setdiff(names(d)[filtra(d, function(z) (is.character(z) || is.factor(z) || is.logical(z)) &&
                                    length(unique(z)) <= max(2, 0.3 * n))], c(y, ".tempo", ".w"))
   conteggi <- lapply(d[fat], function(z) table(as.character(z)))
-  if (modo != "cv" && length(fat) && is.null(.RM$gruppi)) {   # con unita' ripetute si aggiungerebbero righe, non unita' intere
+  if (modo != "cv" && length(fat) && is.null(gr_div())) {   # con unita' ripetute si aggiungerebbero righe, non unita' intere
     pool <- setdiff(if (modo == "temporale") passato else seq_len(n), build); aggiunte <- character(); n_agg <- 0
     for (v in fat) {
       tb <- table(factor(as.character(d[[v]][build]), levels = names(conteggi[[v]])))
@@ -1985,7 +1988,7 @@ dividi <- function(d, cfg) {
     "Harrell: almeno 15-20 per parametro candidato", "pochi dati per parametro: raggruppare livelli rari, meno x candidate", "PROPOSTA")
   d$.tempo <- NULL
   b <- d[build, ]; attr(b, "conteggi_pieni") <- conteggi
-  list(build = b, val = lapply(val, function(i) d[i, ]), t_val = tv, modo = modo, p = p, n_t = n_t, descr = descr, conteggi = conteggi)
+  list(build = b, t_build = if (modo == "temporale") tt[build] else NULL, val = lapply(val, function(i) d[i, ]), t_val = tv, modo = modo, p = p, n_t = n_t, descr = descr, conteggi = conteggi)
 }
 
 # --------------------------------------------------------------------
@@ -2196,6 +2199,7 @@ d_sbc <- function(m1, m0, deff = 1) {
 # fold della convalida: per unita' se c'e' un gruppo (tutte le righe di un'unita' nello stesso fold)
 fold_di <- function(rn, K) { g <- gruppi_di(rn)
   if (is.null(g)) return(sample(rep_len(seq_len(K), length(rn))))
+  if (isTRUE(.RM$unita_note)) { o <- order(g, runif(length(g))); f <- integer(length(g)); f[o] <- (seq_along(o) + sample(K, 1)) %% K + 1L; return(f) }   # righe di ogni unita' sparse tra i fold
   u <- unique(g); fu <- setNames(sample(rep_len(seq_len(K), length(u))), u); unname(fu[g]) }
 # matrice di covarianza robusta: HC3, oppure cluster-robusta per unita'
 vc_rob <- function(m) { g <- gruppi_di(names(residuals(m)))
@@ -2516,7 +2520,7 @@ verifica_lineare <- function(st, div, cfg) {
   }
   if (decisione == "tutti") {
     cols <- unique(c(all.vars(formula(fit4)), y, intersect(".w", names(st$d4))))
-    tutti <- rbind(st$d4[cols], do.call(rbind, lapply(dv_list, function(z) z[!is.na(prevedi_sicuro(fit4, z)), cols])))
+    tutti <- rbind(st$d4[cols], do.call(rbind, unname(lapply(dv_list, function(z) z[!is.na(prevedi_sicuro(fit4, z)), cols]))))      # unname: altrimenti i nomi di riga cambiano e l'unita' si perde
     fit_fin <- pulisci_cook(formula(fit4), tutti, st$strat_infl %||% "cook"); dd_fin <- fit_fin$call$data   # lmx incorpora i dati nella chiamata
   }
   w <- coeftest(fit_fin, vcov = vc_rob(fit_fin))
@@ -2541,7 +2545,7 @@ cv_procedura <- function(dp, cfg, K = 5) {
   set.seed(cfg$seed %||% 1234)
   fold <- fold_di(rownames(dp), K)
   if (!is.null(.RM$gruppi)) registra(F, "9.0", "convalida per unita'", sprintf("%d unita' divise in %d fold", length(unique(gruppi_di(rownames(dp)))), K),
-    "tutte le righe di un'unita' nello stesso fold: si stima l'errore su unita' nuove, non su righe nuove di unita' gia' viste", "-", "AUTO")
+    if (isTRUE(.RM$unita_note)) "config prevedi_per = unita_note: righe di ogni unita' sparse tra i fold, si stima l'errore su casi nuovi di unita' gia' viste" else "tutte le righe di un'unita' nello stesso fold: si stima l'errore su unita' nuove, non su righe nuove di unita' gia' viste", "-", "AUTO")
   yh4 <- yh0 <- yh1 <- rep(NA_real_, nrow(dp)); sel <- list(); st_k <- list(); x_top <- NULL; yhp <- list()
   for (k in seq_len(K)) {
     cat(format(Sys.time(), "%H:%M:%S"), "  convalida della procedura: fold", k, "di", K, "\n")
@@ -2914,7 +2918,7 @@ confronti_binaria <- function(st, lo, div) {
 # collinearita', grouping, forma sul logit e selezione), poi il modello finale su tutti i dati
 cv_binaria <- function(dp, cfg, K = 5) {
   F <- "8_logistica"; y <- cfg$y; set.seed(cfg$seed %||% 1234)
-  fold <- integer(nrow(dp)); for (cl in unique(dp[[y]])) { i <- which(dp[[y]] == cl); fold[i] <- sample(rep(seq_len(K), length.out = length(i))) }  # strati per classe
+  if (!is.null(.RM$gruppi)) fold <- fold_di(rownames(dp), K) else { fold <- integer(nrow(dp)); for (cl in unique(dp[[y]])) { i <- which(dp[[y]] == cl); fold[i] <- sample(rep(seq_len(K), length.out = length(i))) } }  # strati per classe
   p_fin <- p_tut <- p_aic <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); scelti <- list(); st_k <- list()
   for (k in seq_len(K)) {
     cat(format(Sys.time(), "%H:%M:%S"), "  convalida della procedura (binaria): fold", k, "di", K, "\n")

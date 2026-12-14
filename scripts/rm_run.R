@@ -10,7 +10,7 @@
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) stop("uso: Rscript rm_run.R config.json profilo|lineare|logistica|tutto")
 qui <- dirname(normalizePath(sub("--file=", "", grep("--file=", commandArgs(FALSE), value = TRUE)[1])))
-for (f in c("rm_lib.R", "rm_gara.R", "rm_famiglie.R", "rm_report.R")) source(file.path(qui, f))
+for (f in c("rm_lib.R", "rm_gara.R", "rm_famiglie.R", "rm_serie.R", "rm_report.R")) source(file.path(qui, f))
 cfg <- jsonlite::fromJSON(args[1], simplifyVector = TRUE)
 fase <- args[2]
 if (fase != "profilo") cfg <- cfg_obiettivo(cfg)
@@ -84,7 +84,7 @@ if (fase == "iniziale") {     # anteprima: il modello iniziale sul campione di c
   y <- cfg$y
   if (is.null(y) || !nzchar(y)) stop("y non indicata")
   d_all <- prepara_base(leggi_dati(cfg), cfg)
-  if (nzchar(tf <- tipo_famiglia(d_all[[y]], cfg))) { log_t("y di tipo", paste0(tf, ": il termine di confronto e' calcolato insieme al modello finale, lanciare la fase tutto")); quit(save = "no") }
+  if (nzchar(tf <- if (identical(cfg$tipo_y, "serie")) "serie" else tipo_famiglia(d_all[[y]], cfg))) { log_t("y di tipo", paste0(tf, ": il termine di confronto e' calcolato insieme al modello finale, lanciare la fase tutto")); quit(save = "no") }
   if (!is.numeric(d_all[[y]]) && length(unique(d_all[[y]])) == 2) { lv2 <- sort(unique(as.character(d_all[[y]]))); ev <- cfg$livello_evento %||% ""; d_all[[y]] <- as.integer(as.character(d_all[[y]]) == if (nzchar(ev)) ev else lv2[2]) }
   if (dp_attivo) d_all <- dp_parte(d_all, y)
   div <- if (isFALSE(cfg$verifica)) list(build = d_all[setdiff(names(d_all), ".tempo")], descr = "verifica disattivata") else dividi(d_all, cfg)
@@ -105,6 +105,9 @@ if (fase %in% c("lineare", "tutto")) {
   unlink(list.files(file.path(cfg$output, "tabelle"), pattern = "^[1-9]_.*\\.csv$", full.names = TRUE))
   log_t("passo 0: preparazione e divisione costruzione/verifica")
   d_all <- prepara_base(leggi_dati(cfg), cfg)
+  if (identical(cfg$tipo_y, "serie")) {      # y nel tempo, una riga per periodo: si prevede il futuro dal passato (rm_serie.R)
+    log_t("y di tipo serie"); r <- esegui_serie(d_all, cfg); if (!isTRUE(cfg$veloce)) tryCatch(report_serie(r, cfg), error = function(e) message("report: ", conditionMessage(e)))
+    log_t("completato in", round(as.numeric(difftime(Sys.time(), t0, units = "mins")), 1), "min"); quit(save = "no") }
   tf <- tipo_famiglia(d_all[[y]], cfg)
   if (nzchar(tf)) {          # categorie ordinate o no, durate: percorso dedicato (rm_famiglie.R)
     log_t("y di tipo", tf); r <- esegui_famiglia(d_all, cfg, tf)
@@ -198,6 +201,7 @@ if (fase %in% c("lineare", "tutto")) {
     st <- tryCatch(gara_e_consegna(st, div, cfg, cvr, NULL, if (is.null(ver)) st$fit4 else ver$fit_finale, if (y_conteggio(st$d[[y]], cfg)) "conteggio" else "quantitativa",
                                    righe_ini_fin(ver, cvr)$dove), error = function(e) { message("gara: ", conditionMessage(e)); st }) }
   if (!is.null(cfg$contesto)) tryCatch(controlla_segni(st, cfg), error = function(e) message("segni attesi: ", conditionMessage(e)))
+  if (!is.null(div$t_build)) tryCatch(controlla_autocorrelazione(st, div, cfg), error = function(e) message("autocorrelazione: ", conditionMessage(e)))
   log_t("diagnosi: forma o informazione?")
   tet <- tryCatch(diagnosi_tetto(st, div, cfg, cvr), error = function(e) { message("diagnosi tetto: ", conditionMessage(e)); NULL })
   saveRDS(list(st = st, div = div, ver = ver, cvr = cvr, d_full = d_full, tetto = tet), file.path(cfg$output, "stato_lineare.rds"))

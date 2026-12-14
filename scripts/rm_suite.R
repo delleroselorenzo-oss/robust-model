@@ -37,6 +37,8 @@ estrai <- function(r) {
   e <- list(nome = r$nome, esito = if (r$rc == 0) "ok" else "ERRORE", minuti = r$minuti)
   ff <- file.path(r$out, "stato_famiglia.rds")         # categorie e durate: l'errore guida sta nella colonna MAE
   if (file.exists(ff)) { s <- readRDS(ff); e$termini <- sort(unique(s$coef$termine)); e$MAE <- s$tab["finale", 1]; e$consegnato <- s$chi; e$err_consegnato <- s$tab[s$chi, 1]; e$err_corso <- s$tab[s$base, 1]; return(e) }
+  fs <- file.path(r$out, "stato_serie.rds")
+  if (file.exists(fs)) { s <- readRDS(fs); e$termini <- paste("consegnato:", s$chi); e$MAE <- s$tab[s$chi, s$guida]; e$consegnato <- s$chi; e$err_consegnato <- e$MAE; e$err_corso <- s$tab["corso", s$guida]; e$copertura <- s$cop; return(e) }
   f <- file.path(r$out, "stato_lineare.rds"); if (!file.exists(f)) return(e)
   s <- readRDS(f); st <- s$st
   if (isTRUE(st$binaria)) {              # y binaria nativa: termini e AUC della logistica
@@ -82,7 +84,8 @@ righe <- lapply(names(ris), function(nm) {
   piu <- setdiff(ta, tb); meno <- setdiff(tb, ta)
   ter <- paste(c(if (length(piu)) paste0("+", piu), if (length(meno)) paste0("-", meno)), collapse = " ")
   if (!identical(num(a$lambda), num(b$lambda))) ter <- paste0(ter, sprintf(" lambda %s->%s", b$lambda, a$lambda))
-  giu <- if (a$esito != "ok") "ERRORE" else if (isTRUE(dm > 2) || isTRUE(dr < -0.01) || isTRUE(da < -0.01)) "PEGGIORA" else
+  if (!is.null(b$consegnato) && !identical(a$consegnato, b$consegnato)) ter <- paste0(ter, sprintf(" consegnato %s->%s", b$consegnato, a$consegnato))
+  giu <- if (a$esito != "ok") "ERRORE" else if (isTRUE(dm > 2) || isTRUE(dr < -0.01) || isTRUE(da < -0.01) || isTRUE(num(a$err_consegnato) > 1.03 * num(b$err_consegnato))) "PEGGIORA" else
          if (isTRUE(dm < -2) || isTRUE(dr > 0.01) || isTRUE(da > 0.01)) "migliora" else if (nzchar(ter)) "cambia forma" else "uguale"
   data.frame(collaudo = nm, esito = a$esito, minuti = a$minuti, MAE = num(a$MAE), dMAE_pct = round(dm, 2), R2 = round(num(a$R2), 4), dR2 = round(dr, 4),
              AUC = round(num(a$AUC), 3), dAUC = round(da, 3), termini = ter, giudizio = giu)

@@ -1,11 +1,11 @@
 ---
 name: modello-robusto
-description: Costruisce in modo semi-automatico il modello statistico migliore per la domanda posta, su un dataset qualsiasi, in R (quantità, sì/no, conteggi, categorie, durate), con gara tra metodi su dati mai visti, intervalli di previsione e report HTML. Usare per /modello-robusto o per trovare il modello migliore/robusto.
+description: Costruisce in modo semi-automatico il modello statistico migliore per la domanda posta, su un dataset qualsiasi, in R (quantità, sì/no, conteggi, categorie, durate, serie storiche, dati a gruppi), con gara tra metodi su dati mai visti, intervalli di previsione e report HTML. Usare per /modello-robusto o per trovare il modello migliore/robusto.
 ---
 
 # Modello robusto semi-automatico
 
-L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking, confrontata con 16 analisi pubblicate (lezioni 140-159) e collaudata su 20 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
+L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking, confrontata con 30 analisi pubblicate (lezioni 140-169) e collaudata su 22 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
 
 Il lavoro meccanico è automatico, le scelte di merito restano all'utente. **L'utente vede tre pagine HTML, una per momento decisionale, e le riceve sempre tutte e tre** (SendUserFile, display render):
 1. **esplorazione**: serve a decidere insieme y e obiettivo;
@@ -27,7 +27,7 @@ Non c'è fretta: la qualità viene prima dei tempi. Le correzioni alla libreria 
 
 ## 0. Recuperare gli script e preparare R
 
-File: `scripts/` (`rm_lib.R`, `rm_gara.R`, `rm_famiglie.R`, `rm_run.R`, `rm_prevedi.R`, `rm_report.R`, `rm_suite.R`, `rm_esperienza.R`, `config_template.json`), `collaudi/` (config dei collaudi + `riferimento.json`), `data/` (dataset dei collaudi), `references/` (`regole_e_soglie.md`, `lezioni_apprese.md`). La fonte e' il repository https://github.com/delleroselorenzo-oss/robust-model: se la cartella della skill non li contiene, si clona il repository e si copia `scripts/` in `mr/`; se il clone non è possibile (nessuna rete), si cercano nel Project o si chiede di allegarli.
+File: `scripts/` (`rm_lib.R`, `rm_gara.R`, `rm_famiglie.R`, `rm_serie.R`, `rm_run.R`, `rm_prevedi.R`, `rm_report.R`, `rm_suite.R`, `rm_esperienza.R`, `config_template.json`), `collaudi/` (config dei collaudi + `riferimento.json`), `data/` (dataset dei collaudi), `references/` (`regole_e_soglie.md`, `lezioni_apprese.md`). La fonte e' il repository https://github.com/delleroselorenzo-oss/robust-model: se la cartella della skill non li contiene, si clona il repository e si copia `scripts/` in `mr/`; se il clone non è possibile (nessuna rete), si cercano nel Project o si chiede di allegarli.
 
 **Leggere sempre `lezioni_apprese.md` prima del checkpoint A.**
 
@@ -35,7 +35,7 @@ R nel container (circa 3 minuti, in background mentre si legge il dataset):
 ```bash
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq r-base-core r-cran-car r-cran-mass r-cran-lmtest \
   r-cran-sandwich r-cran-mice r-cran-leaps r-cran-mgcv r-cran-robustbase r-cran-boot r-cran-knitr \
-  r-cran-jsonlite r-cran-base64enc r-cran-glmnet r-cran-nnet r-cran-survival
+  r-cran-jsonlite r-cran-base64enc r-cran-glmnet r-cran-nnet r-cran-survival r-cran-lme4 r-cran-forecast
 git clone -q --depth 1 https://github.com/cran/gvlma.git /tmp/gvlma && R CMD INSTALL /tmp/gvlma   # facoltativo
 ```
 `factorMerger` è fuori da CRAN dal 2022: l'optimal grouping è in `og_merge()` (AIC minimo). Il dataset si copia nel container: R gira solo lì.
@@ -52,7 +52,14 @@ Una buona analisi nasce dalla conoscenza del contesto in funzione della domanda:
 | `momento` | Quando si prevede, e che cosa è già noto in quel momento? | quali x sono ammesse (`escludi` per quelle note solo dopo) |
 | `errore_grave` | Quale errore costa di più? | `metrica`; per i sì/no, la soglia |
 | `cosa_si_sa` | Che cosa si sa già del fenomeno? Quali cause importanti non sono nei dati? | interazioni e forme da cercare, `cosa_manca`, tabelle da collegare |
+| `formule_note` | Esiste già un'analisi, una formula, una legge su questo fenomeno? | entra in gara come punto fermo (vedi sotto) |
 | `segni_attesi` | Da che parte dovrebbe spingere ogni x nota? es. `{"mq": "+"}` | controllo 9.13: un segno contrario è una domanda da risolvere prima di raccontarlo (confondente? dato sbagliato? scoperta?) |
+
+**Usare tutto ciò che è già noto.** Prima di lanciare la gara si raccoglie quello che si sa: documentazione dei dati, letteratura, analisi precedenti, esperienza dell'utente, conoscenze dell'agente. Se serve si cerca sul web (senza inviare dati dell'utente). Si traduce in scelte concrete, dichiarando la fonte:
+- una formula completa → `contesto.formule_note`, es. `[{"formula": "log(y) ~ log(x) + gruppo", "fonte": "Rossi 2010"}]`; fino a 3; con unità ripetute `(x | unita)`; per una serie `"log ARIMA(0,1,1)(0,1,1)"`;
+- una forma o un incrocio noto → `decisioni.trasf_x`, `decisioni.interazioni`; uno zero che significa altro → `codice_preparazione`; una causa che manca → `cosa_manca`.
+
+**Il già noto è il punto fermo, e l'onere della prova sta alle novità (9.17).** La formula nota gareggia sugli stessi casi mai visti. Un altro metodo la mette in discussione solo se sbaglia almeno il 2% in meno e il vantaggio supera **due** errori standard (nelle serie: almeno il 20% in meno). Anche allora la sostituzione **va approvata dall'utente**: fino ad allora si consegna la formula nota. Al checkpoint B si presenta l'evidenza con tre domande: i dati sono diversi da quelli di allora? la relazione nuova ha senso? può essere un difetto di questi dati? Se l'utente approva, `decisioni.supera_noto: true` e si rilancia. Con obiettivo `interpretativo` può sostituire il noto solo il percorso del corso, che si legge; con obiettivo `effetto` la formula nota resta un confronto.
 
 La scheda si scrive **prima** di vedere i risultati, altrimenti non controlla nulla. Apre il report finale, e alla consegna si risponde a quella domanda, non a un'altra.
 
@@ -130,6 +137,7 @@ Prima si legge la documentazione del dataset, se esiste (lezioni 21-22). Con Ask
 | quante volte (visite, assenze, incidenti) | lineare in gara con la binomiale negativa | riconosciuto da solo; `tipo_y: "conteggio"` per imporlo, `esposizione: "giorni"` se i casi sono osservati per tempi diversi |
 | quale gradino di una scala (poco, abbastanza, molto) | logistica ordinale | `tipo_y: "ordinale"`, `livelli_y: ["poco", "abbastanza", "molto"]` |
 | quale tra più categorie senza ordine | multinomiale | `tipo_y: "nominale"` (automatico se y è testo con 3-12 valori) |
+| quanto varrà nei prossimi periodi (una riga per giorno, mese, anno) | serie storica | `tipo_y: "serie"`, `tempo`, `frequenza` (12 mesi, 4 trimestri, 7 giorni), `orizzonte`: quanti periodi avanti, `note_in_anticipo`: x di cui si conosce già il futuro (festività, leggi) |
 | dopo quanto tempo succede, con casi non ancora finiti | Cox | `tipo_y: "durata"`, `colonna_evento`: 1 = successo, 0 = non ancora |
 
 Si chiede all'utente solo ciò che dalla domanda e dai dati non si può dedurre; il resto si decide, si scrive nel registro e si riassume in una frase.
@@ -224,6 +232,7 @@ Si presentano solo le proposte che cambiano il modello, con raccomandazione e mo
 
 | Proposta | Domanda | Dove si cambia |
 |---|---|---|
+| **Nuova evidenza contro il già noto** (9.17) | L'evidenza convince? Perché smentirebbe ciò che si sapeva? | `decisioni.supera_noto` |
 | Collinearità | Interpretabilità della x tolta | `decisioni.togli_collinearita` + `escludi`, oppure `decisioni.tieni` |
 | Totale vs parti | Quale tenere | `decisioni.totali` |
 | x tenute per Hill 6.4 | Collinearità che conviene accettare? | `soglie.p_tieni`, `soglie.vif_max_tieni` |
@@ -254,11 +263,17 @@ Parte da sola dentro `tutto` (config `concorrenti: false` per spegnerla) e apre 
 - **P-value onesti (9.11, L.14, F.7).** I p-value del modello scelto sono ottimisti. Ogni x è ricontrollata sui soli casi che non hanno partecipato alla scelta o, con pochi dati, nel modello con tutte le candidate. "Da non dare per certa" va detto così all'utente.
 - **Segni attesi (9.13).** Confronto con la scheda del contesto.
 
+- **Unità ripetute (`gruppo`): studenti nelle scuole, visite dello stesso paziente.** In gara entra il **modello misto**: un livello proprio per ogni unità e, se serve, un effetto proprio (9.15 dice quanta variabilità è tra unità). Qui la domanda da fare è una: **si prevede per unità nuove o per unità che sono già nei dati?** Nel primo caso `prevedi_per: "unita_nuove"` (default, unità intere tenute fuori); nel secondo `"unita_note"`, e il modello misto usa la storia di ciascuna. Sbagliare questa scelta cambia il vincitore e l'errore dichiarato.
+- **Righe ordinate nel tempo (5.6).** Con una riga per periodo si controlla se errori vicini si somigliano; se sì, errori standard di Newey-West e proposta di passare a `tipo_y: "serie"` quando la domanda è sul futuro.
+
+**Serie storiche** (`rm_serie.R`): ultimo valore, stesso periodo dell'anno prima, regressione del corso (tendenza, stagione, variabili), ETS, ARIMA e la media degli ultimi due (quella consegnata, salvo che un altro sbagli almeno il 20% in meno: lezione 162), giudicati **tornando indietro nel tempo** e prevedendo con i soli dati di allora. Se vince la risposta banale lo si dice. Le x di cui non si conosce il futuro restano fuori dalla previsione: usarle sarebbe barare. Una serie per volta: più serie nello stesso file vanno filtrate o sommate.
+
 **Categorie e durate** seguono lo stesso percorso in `rm_famiglie.R` (preparazione, forma delle x, selezione, interazioni, gara, p-value onesti) e danno direttamente il report 2; la fase `iniziale` non serve.
 
 **Prevedere casi nuovi**, con il modello consegnato:
 ```bash
 Rscript mr/rm_prevedi.R output nuovi.csv previsioni.csv   # previsione + intervallo, o probabilità; --corso per il modello del corso
+Rscript mr/rm_prevedi.R output 12 previsioni.csv          # serie storica: i prossimi 12 periodi
 ```
 
 ## 5. Logistica (fase `logistica`): solo se serve

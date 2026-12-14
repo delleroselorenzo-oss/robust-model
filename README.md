@@ -3,7 +3,7 @@
 [![regression-suite](https://github.com/delleroselorenzo-oss/robust-model/actions/workflows/suite.yml/badge.svg)](https://github.com/delleroselorenzo-oss/robust-model/actions/workflows/suite.yml)
 
 **A semi-automatic pipeline, in R, that starts from a research question and builds the statistical model
-that answers it (a quantity, yes/no, counts, categories, time to an event), proves how well it predicts on
+that answers it (a quantity, yes/no, counts, categories, time to an event, grouped data, time series), proves how well it predicts on
 data it has never seen, and explains every decision in three HTML reports.**
 
 The mechanical work is automatic: collinearity, transformations, interactions, model selection,
@@ -32,6 +32,11 @@ This pipeline does that work in minutes and is honest about the result:
 - the course-style procedure **competes with other methods** (elastic net, GAM, negative binomial for counts)
   on the same unseen cases: a less readable method wins only if its error is at least 2% lower *and* the gain
   is larger than chance (one standard error; two below 300 cases);
+- **what is already known is the starting point**: published formulas compete too, with their source. Another method
+  challenges them only with clear evidence, and the replacement must be **approved by the user**;
+- with repeated units (pupils in schools, visits of a patient) a **mixed model** joins in, and the check mimics the
+  real use: new units, or new cases of units already seen;
+- **time series** are judged by going back in time and forecasting with the data of that moment only;
 - every prediction comes with an **interval**, whose real coverage is measured and reported;
 - variables found by selection are re-tested honestly, and called "not certain" when they do not hold;
 - weak signal is reported as such, with what data is probably missing.
@@ -61,13 +66,14 @@ a default is chosen and shown to the user) or **UTENTE** (the user's choice, wri
 
 ## All the datasets used so far
 
-40 datasets: 16 in the first regression suite, 16 against published analyses (4 of them now also in the
-suite, for counts, categories and durations), 8 from other trials.
+54 datasets: 16 in the first regression suite, 30 against published analyses (6 of them now also in the
+suite, for counts, categories, durations, repeated units and time series), 8 from other trials.
 
 ### Regression suite
 
 The same public datasets are re-run on every change (GitHub Actions): the 16 below, plus `quine`, `WVS`
-(1,500 rows), `BEPS` and `gbsg` from the second blind test. R² is measured on data never
+(1,500 rows), `BEPS`, `gbsg`, `sleepstudy` and `Seatbelts` from the blind tests; `quine` and insurance also run with a
+known formula. R² is measured on data never
 used to build the model (fast mode of the suite).
 
 | Dataset | n | y | Main difficulty | R² unseen: initial → final | Delivered |
@@ -137,6 +143,67 @@ is better); C-index for gbsg (higher is better). † With every column the pipel
 better (4.33). Here the competition between methods almost never changed the model (−0.1% on average, never
 harmful): it pays off where shapes are strongly curved or interactive (concrete: −13%).
 
+### Third blind test: mixed models and time series
+
+Same rules, equal columns for everyone. The "after" columns use the same data once the weaknesses were fixed on
+*other* datasets, so they are no longer blind.
+
+**Repeated units.** Error against the published mixed model (negative = pipeline better).
+
+| Dataset | Units | Question | Published | Blind | Verdict | After | Against ignoring the units (after) |
+|---|---|---|---|---:|---|---:|---:|
+| MathAchieve | 160 schools | new schools | Raudenbush & Bryk | −0.2% | better, negligibly | −0.2% | 0% |
+| MathAchieve | | known schools | | +2.3% | worse | +0.1%, tie | −2% |
+| Blackmore | 231 girls | new girls | Fox | +7.0% | worse | +7.0%, worse | 0% |
+| Blackmore | | known girls | | +13.8% | worse | +4.1%, worse | −32% |
+| bacteria (yes/no) | 50 children | new children | Venables & Ripley | +0.9% | tie | +0.9%, tie | 0% |
+| bacteria (yes/no) | | known children | | +15.7% | worse | +5.9%, tie | −8% |
+| sleepstudy | 18 drivers | known drivers | Bates | −1.9% | tie | −2.0%, tie | −45% |
+| Orthodont | 27 children | known children | Pinheiro & Bates | +0.7% | tie | +0.9%, tie | −35% |
+| Oxboys | 26 boys | known boys | Pinheiro & Bates | 0.0% | tie | −5.2%, better | −91% |
+
+**Time series.** 5 origins each, 12 months (or 8 years) ahead; "better" or "worse" beyond 5%.
+
+| Series | Published model | Against repeating the past | Against the published model | Verdict |
+|---|---|---:|---:|---|
+| AirPassengers | Box & Jenkins | −44% | +7% | worse |
+| USAccDeaths | Brockwell & Davis | +20% | −6% | better (but repeating last year was best) |
+| ldeaths | Venables & Ripley | −31% | −33% | better |
+| Seatbelts | Harvey & Durbin | −25% | −21% | better |
+| LakeHuron | Brockwell & Davis | −10% | +28% | worse |
+| Nile | Durbin & Koopman | −18% | +13% | worse |
+| WWWusage | Makridakis | −39% | −6% | better |
+| lynx | Campbell & Walker | −45% | −6% | better |
+
+On average 26% less error than repeating the past and 5% less than the published models; 90% intervals covered 89%,
+but only 65% on Seatbelts, where a new law changes the level halfway through. The method-choice rule was then changed
+because of 200 trials on other series; on these eight it makes no difference overall (−4%).
+
+### Starting from what is already known
+
+In the tests above the published formulas were kept out of the competition. That was a fair exam of the search, but not
+how a statistician works. 28 comparisons of the second and third tests were therefore repeated (no longer blind) with the published formula given
+to the pipeline as known (`formule_note`).
+
+- **Known formula kept** (what happens until the user approves a change): no loss left beyond 1%, except Blackmore, known
+  girls (+2.4%), where the comparison favoured the expert: its way back from logarithms was chosen on the test cases.
+  Without that, the gap is below 1%. Being level with the expert is expected here: it is the expert's formula.
+- **New evidence always approved, without thinking**: a challenger appeared in 7 comparisons out of 28.
+
+| Data | Error when the new method replaces the known one |
+|---|---:|
+| ldeaths | −23% |
+| Seatbelts | −9% |
+| Oxboys | −5% |
+| UN | −3% |
+| SLID | 0% |
+| quine | +3% |
+| USAccDeaths | +11% |
+
+Four better, one equal, two worse: on average it helps (−4%), but not enough to be automatic. This is why the pipeline
+shows the evidence and waits for a decision. Caution has a price too: on UN the course-style model had 15% less error
+than the known formula, but with 193 countries the evidence was sufficient in only 3 folds out of 5.
+
 ### Other trials
 
 Not redistributed here (course material, or licence to be checked).
@@ -160,7 +227,7 @@ bike sharing, coffee.
 Requirements: R ≥ 4.1 and
 ```r
 install.packages(c("car", "MASS", "lmtest", "sandwich", "mice", "leaps", "mgcv",
-                   "robustbase", "boot", "knitr", "jsonlite", "base64enc", "glmnet"))
+                   "robustbase", "boot", "knitr", "jsonlite", "base64enc", "glmnet", "lme4", "forecast"))
 ```
 
 ```bash
@@ -171,6 +238,7 @@ Rscript scripts/rm_run.R my_config.json profilo     # report 0: exploration
 Rscript scripts/rm_run.R my_config.json iniziale    # report 1: initial model
 Rscript scripts/rm_run.R my_config.json tutto       # report 2: final model and competition between methods
 Rscript scripts/rm_prevedi.R output/insurance new_cases.csv predictions.csv   # predictions with intervals
+Rscript scripts/rm_prevedi.R output/sales 12 forecast.csv                      # time series: the next 12 periods
 ```
 
 A minimal config:
@@ -203,6 +271,18 @@ checked against the estimates: a surprise is something to explain, not just to r
 }
 ```
 
+A published or previously used formula goes in the same place, with its source (up to three):
+
+```json
+"contesto": {
+  "formule_note": [{"formula": "charges ~ age + bmi * smoker", "fonte": "last year's report"}]
+}
+```
+It is judged on the same unseen cases and delivered unless another method is clearly better (at least 2% less error *and* a
+gain above two standard errors; 20% for time series). Even then report 2 shows "new evidence to approve" and still delivers
+the known formula, until you set `"decisioni": {"supera_noto": true}`. Repeated units: `(x | unita)`; series:
+`"log ARIMA(0,1,1)(0,1,1)"`.
+
 The kind of model follows from what y is:
 
 | y | Model | Config |
@@ -212,6 +292,8 @@ The kind of model follows from what y is:
 | a count | linear against negative binomial | automatic; `esposizione` if cases are observed for different times |
 | ordered categories | ordinal logistic | `tipo_y`: `"ordinale"`, `livelli_y`: `["low", "medium", "high"]` |
 | unordered categories | multinomial | automatic for text with 3-12 values |
+| the next periods of a series | exponential smoothing, ARIMA, their average, regression | `tipo_y`: `"serie"`, `tempo`, `frequenza`, `orizzonte`, `note_in_anticipo` |
+| repeated units (any y above, quantity or yes/no) | mixed model joins in | `gruppo`, `prevedi_per`: `"unita_nuove"` or `"unita_note"` |
 | time to an event | Cox | `tipo_y`: `"durata"`, `colonna_evento`: column with 1 = happened, 0 = not yet |
 
 All the keys (time ordering, groups, weights, two-part models, decisions to force) are documented in
@@ -233,7 +315,7 @@ test of how far AI can automate expert analytical work. The division of labour i
 pipeline itself follows: the human sets the goal, judges the trade-offs and decides at the
 checkpoints; the AI implements, tests on real datasets and records what it learns.
 
-The process is documented: `references/lezioni_apprese.md` holds **159 numbered lessons**, each from a
+The process is documented: `references/lezioni_apprese.md` holds **169 numbered lessons**, each from a
 real failure on a real dataset (a rule that removed the strongest interaction, a model that
 extrapolated to RMSE in the millions, a report that compared in-sample with out-of-sample numbers...),
 with the fix. `references/regole_e_soglie.md` lists every threshold with its source (course material,
@@ -241,9 +323,11 @@ literature or heuristic).
 
 ## Limitations and roadmap
 
-- Statistical models only (by design): linear, logistic, count, ordinal, multinomial, Cox, elastic net, GAM.
+- Statistical models only (by design): linear, logistic, count, ordinal, multinomial, Cox, elastic net, GAM,
+  mixed models, exponential smoothing, ARIMA.
   Random forests, boosting and neural networks are a separate future module.
-- Not covered yet: true time series (autocorrelated errors), mixed models as a competitor, competing risks.
+- Not covered yet: many series at once (panels forecast jointly), several nested or crossed groupings, mixed models
+  for categories and durations, competing risks.
 - One table at a time; joins and feature engineering go in `codice_preparazione` (R code in the config).
 - Reports and comments in Italian; English translation to do.
 - To do: splitting `rm_lib.R` by phase, recording package versions in
@@ -254,9 +338,9 @@ literature or heuristic).
 ```
 SKILL.md, AGENTS.md, CLAUDE.md   instructions for AI agents (Claude / any agent)
 scripts/      rm_run.R (entry point), rm_lib.R (pipeline), rm_gara.R (competition, intervals, honest p-values),
-              rm_famiglie.R (categories and durations), rm_prevedi.R (predict new cases), rm_report.R (HTML),
+              rm_famiglie.R (categories and durations), rm_serie.R (time series), rm_prevedi.R (predict new cases), rm_report.R (HTML),
               rm_suite.R (tests), rm_esperienza.R (which steps helped in past runs)
-collaudi/     configs of the 20 test datasets + riferimento.json (reference results)
+collaudi/     configs of the 25 checks (22 datasets, 2 of them also with a known formula) + riferimento.json (reference results)
 data/         test datasets (see data/SOURCES.md for sources and licenses)
 references/   lessons learned and thresholds
 examples/     example HTML reports

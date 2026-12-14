@@ -27,3 +27,5 @@ original data. If you are a rights holder and want a file removed, please open a
 | 18_wvs.csv.gz | `WVS`, R package `carData` (World Values Survey 1995-97; Fox & Weisberg), random sample of 1,500 rows | GPL package |
 | 19_beps.csv.gz | `BEPS`, R package `carData` (British Election Panel Study 1997; Fox & Andersen, 2006) | GPL package |
 | 20_gbsg.csv.gz | `gbsg`, R package `survival` (German Breast Cancer Study Group; Royston & Altman, 2013) | LGPL package |
+| 21_sleepstudy.csv.gz | `sleepstudy`, R package `lme4` (Belenky et al., 2003) | GPL package |
+| 22_seatbelts.csv.gz | `Seatbelts`, R package `datasets` (Harvey & Durbin, 1986) | GPL package |

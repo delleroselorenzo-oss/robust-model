@@ -19,7 +19,11 @@ Run everything from the repository root. One JSON config per dataset (start from
 
 0. **Question and context first**: fill in `contesto` in the config (question, decision it serves,
    population, what is known at prediction time, costly errors, expected signs) *before* looking at any
-   result. Ask only what is missing and would change the analysis.
+   result. Ask only what is missing and would change the analysis. **Use everything already known**: the data
+   documentation, the literature, previous analyses, your own knowledge (search if needed; never send user data).
+   A published formula goes in `contesto.formule_note` with its source. It is the starting point: another method
+   challenges it only with clear evidence on unseen cases, and **the user must approve** the replacement
+   (`decisioni.supera_noto`).
 1. **Explore**: `Rscript scripts/rm_run.R config.json profilo`
    Send the user `output/report_0_esplorazione.html`.
    **Checkpoint A**: ask the user (at most 4 questions, recommended option first):
@@ -51,11 +55,14 @@ Run everything from the repository root. One JSON config per dataset (start from
   binomial regression on the same unseen cases. Random forests, boosting and neural networks are out of scope.
 - Always give the prediction interval with a prediction, and call "not certain" what the honest p-values do
   not confirm. New cases: `Rscript scripts/rm_prevedi.R <output> new.csv predictions.csv`.
-- `tipo_y`: `conteggio` (`esposizione`), `ordinale` (`livelli_y`), `nominale`, `durata` (`colonna_evento`).
+- `tipo_y`: `conteggio` (`esposizione`), `ordinale` (`livelli_y`), `nominale`, `durata` (`colonna_evento`),
+  `serie` (`tempo`, `frequenza`, `orizzonte`, `note_in_anticipo`: only variables whose future is known).
+- Repeated units (`gruppo`): ask whether predictions are for new units or for units already in the data
+  (`prevedi_per`: `unita_nuove` / `unita_note`); the answer changes both the winner and the stated error.
 
 ## Changing the code
 
-- Read `references/lezioni_apprese.md` first: 159 numbered lessons, each from a real failure.
+- Read `references/lezioni_apprese.md` first: 169 numbered lessons, each from a real failure.
 - **Never edit a script while an R process that uses it is running**: Rscript reads the file as it
   executes, and a half-edited file produces meaningless errors.
 - After any change to `scripts/`, run the regression suite and compare with the reference:

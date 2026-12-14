@@ -1,0 +1,14 @@
+{
+  "dati": "data/21_sleepstudy.csv.gz",
+  "y": "Reaction",
+  "gruppo": "Subject",
+  "escludi": [
+    "Subject"
+  ],
+  "prevedi_per": "unita_note",
+  "contesto": {
+    "domanda": "Quanto rallentano i riflessi di ciascun autista, giorno dopo giorno, dormendo tre ore a notte?"
+  },
+  "obiettivo": "previsivo",
+  "logistica": "no"
+}

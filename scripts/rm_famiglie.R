@@ -7,7 +7,8 @@
 # l'elastic net, verifica su casi mai visti (ogni fold rifa' tutte le scelte), p-value onesti, consegna.
 # config: tipo_y = "ordinale" con livelli_y = ["basso","medio","alto"]; "nominale"; "durata" con colonna_evento = colonna 0/1
 ######################################################################
-nomi_fam <- c(iniziale = "iniziale (tutte le x, com'erano)", finale = "percorso del corso", libero = "multinomiale (senza ordine imposto)", elastic = "elastic net (pesi ridotti)")
+nomi_fam <- c(iniziale = "iniziale (tutte le x, com'erano)", finale = "percorso del corso", libero = "multinomiale (senza ordine imposto)", elastic = "elastic net (pesi ridotti)", noto1 = "", noto2 = "", noto3 = "")
+nome_fam <- function(k, cfg) if (grepl("^noto", k)) { if (as.integer(sub("noto", "", k)) > NROW(formule_note(cfg))) "" else nome_metodo(k, cfg) } else nomi_fam[[k]]
 tipo_famiglia <- function(yv, cfg) { t <- cfg$tipo_y %||% ""; if (t %in% c("ordinale", "nominale", "durata")) return(t); if (nzchar(t)) return("")
   if (length(unlist(cfg$livelli_y)) >= 3) "ordinale" else if (is.ordered(yv) && nlevels(yv) >= 3) "ordinale" else if (!is.numeric(yv) && length(unique(na.omit(yv))) >= 3 && length(unique(na.omit(yv))) <= 12) "nominale" else "" }
 
@@ -74,6 +75,7 @@ costruisci_fam <- function(d, yv, cfg, tipo, completo = FALSE) {
   mod <- list(iniziale = imp(m0, d0, x0, "corso"), finale = if (is.null(pr)) NULL else imp(pr$fit, d1, co$x, "corso"))
   if (usa_gara(cfg)) { if (tipo == "ordinale" && !is.null(pr)) mod$libero <- imp(stima_fam(pr$termini, transform(d1, .f = factor(as.character(.f), levels = lv)), "nominale"), d1, co$x, "corso")
     el <- tryCatch(elastic_fam(d0, x0, tipo, cfg), error = function(e) NULL); if (!is.null(el) && tipo == "durata") el$base <- base_cox(lp_fam(el, d0), d0); mod$elastic <- el }
+  fn <- formule_note(cfg); for (i in seq_len(NROW(fn))) mod[[paste0("noto", i)]] <- tryCatch({ f <- as.formula(fn$formula[i]); xn <- all.vars(f[[length(f)]]); m <- setdiff(xn, names(d0)); if (length(m)) stop("colonne assenti: ", paste(m, collapse = ", ")); di0 <- allinea(d0, info_x(d0, xn)); imp(stima_fam(attr(terms(as.formula(call("~", f[[length(f)]]))), "term.labels"), di0, tipo), di0, xn, "noto") }, error = function(e) { message("formula nota ", i, ": ", conditionMessage(e)); NULL })
   list(st = st, mod = mod[!filtra(mod, is.null)], proc = pr, d0 = d0, d1 = d1, x0 = x0, x1 = co$x)
 }
 
@@ -100,9 +102,10 @@ esegui_famiglia <- function(d, cfg, tipo) {
   np <- sapply(tot$mod, function(o) if (o$metodo == "elastic") NA else npar(o$fit)); e_n <- c(ordinale = "RPS", nominale = "log-loss", durata = "Brier")[[tipo]]; c_n <- if (tipo == "durata") "C_index" else "indovinati"
   previsivo <- identical(cfg$obiettivo %||% "previsivo", "previsivo")
   sb <- if (previsivo && all(c("iniziale", "finale") %in% met)) decidi_consegna(m[["iniziale"]], m[["finale"]], np[["iniziale"]], np[["finale"]], e_n) else list(chi = if ("finale" %in% names(tot$mod)) "finale" else "iniziale", motivo = "obiettivo non previsivo: modello leggibile")
-  s <- scegli_da_perdite(L, sb$chi, intersect(c("libero", "elastic"), met)); chi <- if (previsivo) s$chi else sb$chi; if (!chi %in% names(tot$mod)) chi <- sb$chi
+  s <- scegli_da_perdite(L, sb$chi, intersect(c(paste0("noto", 1:3), "libero", "elastic"), met)); s <- sfida_noto(s, L, sb$chi, intersect(c(paste0("noto", 1:3), "libero", "elastic"), met), identity, cfg); if (!is.null(s$noto)) registra_sfida(F, s, cfg)
+  chi <- if (previsivo || !is.null(s$noto)) s$chi else sb$chi; if (!chi %in% names(tot$mod)) chi <- sb$chi
   tab <- data.frame(errore = m, meno_errore_pct = 100 * (1 - m / m[["naive"]]), x = cc, parametri = np[met], row.names = met); names(tab)[c(1, 3)] <- c(e_n, c_n); salva_tab(round(tab, 4), "8_gara")
-  registra(F, "F.5", "gara tra metodi", paste(sprintf("%s %.4g", met, m), collapse = "; "), sprintf("%s su %s (%d casi)", e_n, dove, nrow(L)), sprintf("si consegna: %s. %s", nomi_fam[[chi]], if (chi == sb$chi) sb$motivo else sprintf("errore %.0f%% piu' basso del percorso del corso (%.1f errori standard)", 100 * s$diff[chi, "guadagno"], s$diff[chi, "z"])), "AUTO")
+  registra(F, "F.5", "gara tra metodi", paste(sprintf("%s %.4g", met, m), collapse = "; "), sprintf("%s su %s (%d casi)", e_n, dove, nrow(L)), sprintf("si consegna: %s. %s", nome_fam(chi, cfg), if (chi == sb$chi) sb$motivo else if (grepl("^noto", chi)) "formula gia' nota, messa alla prova al punto 9.17" else sprintf("errore %.0f%% piu' basso del percorso del corso (%.1f errori standard)", 100 * s$diff[chi, "guadagno"], s$diff[chi, "z"])), "AUTO")
   if (m[[chi]] > 0.98 * m[["naive"]]) registra(F, "F.6", "segnale quasi nullo", sprintf("%s %.4f contro %.4f senza modello", e_n, m[[chi]], m[["naive"]]), "il modello deve battere la risposta fissa", "dirlo apertamente: questi dati non bastano a prevedere il singolo caso", "PROPOSTA")
   # coefficienti, controllo dell'ipotesi del modello, p-value onesti
   fin <- tot$mod$finale %||% tot$mod$iniziale; mf <- fin$fit; pr <- tot$proc

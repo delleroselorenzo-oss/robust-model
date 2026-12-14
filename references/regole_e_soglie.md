@@ -23,12 +23,20 @@ Ogni riga dice cosa fa la pipeline, con che soglia, da dove viene la soglia e se
 |---|---|---|---|
 | concorrenti | elastic net (α 0, 0,5, 1; base, curve, interazioni; scala di y), GAM con penalità che azzera le curve inutili, binomiale negativa se y è un conteggio | [F] Zou e Hastie 2005; Wood 2017; Marra e Wood 2011 | AUTO |
 | chi vince | errore almeno 2% più basso **e** vantaggio medio oltre un errore standard della differenza caso per caso (per unità se c'è `gruppo`); due errori standard sotto i 300 casi; entro il 2% dal vincitore il più semplice | [F] regola di un errore standard (Breiman 1984; Hastie, Tibshirani, Friedman 7.10); 300 [E] (151) | AUTO |
+| formula già nota | punto fermo: cede solo se un altro metodo sbaglia almeno il 2% in meno **e** il vantaggio supera due errori standard (serie: 20% in meno); poi serve l'approvazione dell'utente (`supera_noto`) | regola dell'utente; 2 errori standard ≈ 95% [F] (167) | PROPOSTA |
 | y è un conteggio | intera, ≥ 0, minimo ≤ 1, mediana ≤ 50, asimmetria > 0,5 | [E] (152) | AUTO |
 | intervallo di previsione | quantili degli errori sui casi mai visti, per fasce di valore previsto (una ogni 60 casi, massimo 8); copertura ricontrollata su metà dei casi | [F] conformal: Vovk 2005, Lei e altri 2018; fasce [E] | AUTO |
 | copertura misurata | a più di 4 punti da quella dichiarata → segnalata | [E] | PROPOSTA |
 | p-value onesti | con una verifica: formula ristimata sui soli casi non usati per scegliere; senza: test nel modello con tutte le candidate e forme fissate prima (spline a 3 gradi se ci sono ≥ 10 casi per parametro) | [F] Cox 1975; Harrell 2015 | AUTO |
 | ordinale, nominale, durata | curva o log se l'AIC scende di 10; selezione AIC; interazioni se l'SBC scende di 10, massimo 3 | [E], come nella logistica | AUTO |
 | errore guida | ordinale: RPS (sbagliare di due gradini costa più che di uno); nominale: log-loss; durata: Brier a tre orizzonti corretto per i casi non finiti | [F] Epstein 1969; Graf e altri 1999 | AUTO |
+| modello misto | con `gruppo`, almeno 5 unità e 1,5 righe per unità; parte fissa con l'AIC minimo tra i passi del corso; pendenza casuale se l'AIC scende di 10, tra le 3 x più legate a y che variano dentro le unità; scala di y in convalida interna; stima finale REML. A unità note vince se sbaglia meno, senza soglia del 2% | [F] Raudenbush e Bryk 2002; Gelman e Hill 2007; 10 [E] come nelle altre forme | AUTO |
+| unità nuove o note | la verifica imita l'uso: unità intere fuori, oppure righe fuori dentro ogni unità (`prevedi_per`) | [F] Roberts e altri 2017 | UTENTE |
+| serie: verifica | origine mobile, fino a 8 origini, orizzonte = quello della domanda; si consegna la media di ETS e ARIMA, salvo che un altro metodo sbagli almeno il 20% in meno | [F] Bates e Granger 1969, Hyndman e Athanasopoulos; 20% [E] (162) | AUTO |
+| serie: scala | logaritmo se λ di Guerrero < 0,5 | [F] Guerrero 1993 | AUTO |
+| serie: intervalli | limiti del modello riscalati sugli errori veri a origine mobile; copertura misurata lasciando fuori un'origine alla volta, segnalata oltre 7 punti | [F] conformal; 7 [E] | AUTO |
+| serie: memoria nei residui | Ljung-Box p < 0,01 | [F] | PROPOSTA |
+| autocorrelazione nel lineare | una riga per periodo, Ljung-Box p < 0,01 → errori standard di Newey-West | [F] Newey e West 1987 | PROPOSTA |
 | odds proporzionali | confronto fuori campione con la multinomiale: oltre il 2% di errore in meno → segnalato | [E] | PROPOSTA |
 | rischi proporzionali | `cox.zph`, p < 0,01 | [F] Grambsch e Therneau 1994 | PROPOSTA |
 | casi informativi | meno di 10 eventi per parametro candidato → segnalato | [F] Harrell 2015 | PROPOSTA |

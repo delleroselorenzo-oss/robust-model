@@ -5,7 +5,7 @@ description: Costruisce in modo semi-automatico il modello statistico migliore p
 
 # Modello robusto semi-automatico
 
-L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking, confrontata con 30 analisi pubblicate (lezioni 140-166) e collaudata su 22 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
+L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking, confrontata con 30 analisi pubblicate (lezioni 140-168) e collaudata su 22 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
 
 Il lavoro meccanico è automatico, le scelte di merito restano all'utente. **L'utente vede tre pagine HTML, una per momento decisionale, e le riceve sempre tutte e tre** (SendUserFile, display render):
 1. **esplorazione**: serve a decidere insieme y e obiettivo;
@@ -52,7 +52,14 @@ Una buona analisi nasce dalla conoscenza del contesto in funzione della domanda:
 | `momento` | Quando si prevede, e che cosa è già noto in quel momento? | quali x sono ammesse (`escludi` per quelle note solo dopo) |
 | `errore_grave` | Quale errore costa di più? | `metrica`; per i sì/no, la soglia |
 | `cosa_si_sa` | Che cosa si sa già del fenomeno? Quali cause importanti non sono nei dati? | interazioni e forme da cercare, `cosa_manca`, tabelle da collegare |
+| `formule_note` | Esiste già un'analisi, una formula, una legge su questo fenomeno? | entra in gara come punto fermo (vedi sotto) |
 | `segni_attesi` | Da che parte dovrebbe spingere ogni x nota? es. `{"mq": "+"}` | controllo 9.13: un segno contrario è una domanda da risolvere prima di raccontarlo (confondente? dato sbagliato? scoperta?) |
+
+**Usare tutto ciò che è già noto.** Prima di lanciare la gara si raccoglie quello che si sa: documentazione dei dati, letteratura, analisi precedenti, esperienza dell'utente, conoscenze dell'agente. Se serve si cerca sul web (senza inviare dati dell'utente). Si traduce in scelte concrete, dichiarando la fonte:
+- una formula completa → `contesto.formule_note`, es. `[{"formula": "log(y) ~ log(x) + gruppo", "fonte": "Rossi 2010"}]`; fino a 3; con unità ripetute `(x | unita)`; per una serie `"log ARIMA(0,1,1)(0,1,1)"`;
+- una forma o un incrocio noto → `decisioni.trasf_x`, `decisioni.interazioni`; uno zero che significa altro → `codice_preparazione`; una causa che manca → `cosa_manca`.
+
+**Il già noto è il punto fermo, e l'onere della prova sta alle novità (9.17).** La formula nota gareggia sugli stessi casi mai visti. Un altro metodo la mette in discussione solo se sbaglia almeno il 2% in meno e il vantaggio supera **due** errori standard (nelle serie: almeno il 20% in meno). Anche allora la sostituzione **va approvata dall'utente**: fino ad allora si consegna la formula nota. Al checkpoint B si presenta l'evidenza con tre domande: i dati sono diversi da quelli di allora? la relazione nuova ha senso? può essere un difetto di questi dati? Se l'utente approva, `decisioni.supera_noto: true` e si rilancia.
 
 La scheda si scrive **prima** di vedere i risultati, altrimenti non controlla nulla. Apre il report finale, e alla consegna si risponde a quella domanda, non a un'altra.
 
@@ -225,6 +232,7 @@ Si presentano solo le proposte che cambiano il modello, con raccomandazione e mo
 
 | Proposta | Domanda | Dove si cambia |
 |---|---|---|
+| **Nuova evidenza contro il già noto** (9.17) | L'evidenza convince? Perché smentirebbe ciò che si sapeva? | `decisioni.supera_noto` |
 | Collinearità | Interpretabilità della x tolta | `decisioni.togli_collinearita` + `escludi`, oppure `decisioni.tieni` |
 | Totale vs parti | Quale tenere | `decisioni.totali` |
 | x tenute per Hill 6.4 | Collinearità che conviene accettare? | `soglie.p_tieni`, `soglie.vif_max_tieni` |

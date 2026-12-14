@@ -1,0 +1,15 @@
+{
+  "dati": "data/17_quine.csv.gz",
+  "y": "Days",
+  "contesto": {
+    "domanda": "Da che cosa dipendono le assenze da scuola, e quante ne farà uno studente?",
+    "formule_note": [
+      {
+        "formula": "Days ~ Eth * Sex * Age * Lrn",
+        "fonte": "Venables e Ripley, MASS"
+      }
+    ]
+  },
+  "obiettivo": "previsivo",
+  "logistica": "no"
+}

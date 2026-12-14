@@ -84,6 +84,7 @@ righe <- lapply(names(ris), function(nm) {
   piu <- setdiff(ta, tb); meno <- setdiff(tb, ta)
   ter <- paste(c(if (length(piu)) paste0("+", piu), if (length(meno)) paste0("-", meno)), collapse = " ")
   if (!identical(num(a$lambda), num(b$lambda))) ter <- paste0(ter, sprintf(" lambda %s->%s", b$lambda, a$lambda))
+  if (!is.null(b$consegnato) && !identical(a$consegnato, b$consegnato)) ter <- paste0(ter, sprintf(" consegnato %s->%s", b$consegnato, a$consegnato))
   giu <- if (a$esito != "ok") "ERRORE" else if (isTRUE(dm > 2) || isTRUE(dr < -0.01) || isTRUE(da < -0.01)) "PEGGIORA" else
          if (isTRUE(dm < -2) || isTRUE(dr > 0.01) || isTRUE(da > 0.01)) "migliora" else if (nzchar(ter)) "cambia forma" else "uguale"
   data.frame(collaudo = nm, esito = a$esito, minuti = a$minuti, MAE = num(a$MAE), dMAE_pct = round(dm, 2), R2 = round(num(a$R2), 4), dR2 = round(dr, 4),

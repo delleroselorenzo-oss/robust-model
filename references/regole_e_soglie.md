@@ -23,6 +23,7 @@ Ogni riga dice cosa fa la pipeline, con che soglia, da dove viene la soglia e se
 |---|---|---|---|
 | concorrenti | elastic net (α 0, 0,5, 1; base, curve, interazioni; scala di y), GAM con penalità che azzera le curve inutili, binomiale negativa se y è un conteggio | [F] Zou e Hastie 2005; Wood 2017; Marra e Wood 2011 | AUTO |
 | chi vince | errore almeno 2% più basso **e** vantaggio medio oltre un errore standard della differenza caso per caso (per unità se c'è `gruppo`); due errori standard sotto i 300 casi; entro il 2% dal vincitore il più semplice | [F] regola di un errore standard (Breiman 1984; Hastie, Tibshirani, Friedman 7.10); 300 [E] (151) | AUTO |
+| formula già nota | punto fermo: cede solo se un altro metodo sbaglia almeno il 2% in meno **e** il vantaggio supera due errori standard (serie: 20% in meno); poi serve l'approvazione dell'utente (`supera_noto`) | regola dell'utente; 2 errori standard ≈ 95% [F] (167) | PROPOSTA |
 | y è un conteggio | intera, ≥ 0, minimo ≤ 1, mediana ≤ 50, asimmetria > 0,5 | [E] (152) | AUTO |
 | intervallo di previsione | quantili degli errori sui casi mai visti, per fasce di valore previsto (una ogni 60 casi, massimo 8); copertura ricontrollata su metà dei casi | [F] conformal: Vovk 2005, Lei e altri 2018; fasce [E] | AUTO |
 | copertura misurata | a più di 4 punti da quella dichiarata → segnalata | [E] | PROPOSTA |

@@ -18,7 +18,7 @@ jobs:
       - name: Install R packages
         run: |
           Rscript -e 'install.packages(c("car","MASS","lmtest","sandwich","mice","leaps","mgcv","robustbase","boot","knitr","jsonlite","base64enc","glmnet","lme4","forecast"))'
-      - name: Run the regression suite (22 datasets, fast mode)
+      - name: Run the regression suite (24 checks, fast mode)
         run: Rscript scripts/rm_suite.R collaudi suite_out --esci-se-peggiora
       - name: Upload comparison
         if: always()

@@ -8,7 +8,11 @@ all'utente, in tre checkpoint.
 - **Procedura completa** (anche per Claude): [`SKILL.md`](SKILL.md)
 - **Istruzioni per qualsiasi agente AI**: [`AGENTS.md`](AGENTS.md) (in inglese)
 - **Panoramica, avvio rapido e [tutti i 54 dataset usati](README.md#all-the-datasets-used-so-far) con i risultati**: [`README.md`](README.md) (in inglese)
-- **Le 166 lezioni apprese** sui dataset di prova: [`references/lezioni_apprese.md`](references/lezioni_apprese.md)
+- **Le 168 lezioni apprese** sui dataset di prova: [`references/lezioni_apprese.md`](references/lezioni_apprese.md)
+
+**Si parte da ciò che è già noto.** Una formula pubblicata o usata in passato si scrive in `contesto.formule_note` con la sua
+fonte: gareggia sugli stessi casi mai visti e resta il modello consegnato finché una nuova evidenza netta non viene
+**approvata dall'utente** (`decisioni.supera_noto`).
 
 Avvio rapido:
 ```bash

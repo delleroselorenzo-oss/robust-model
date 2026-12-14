@@ -32,6 +32,8 @@ This pipeline does that work in minutes and is honest about the result:
 - the course-style procedure **competes with other methods** (elastic net, GAM, negative binomial for counts)
   on the same unseen cases: a less readable method wins only if its error is at least 2% lower *and* the gain
   is larger than chance (one standard error; two below 300 cases);
+- **what is already known is the starting point**: published formulas compete too, with their source. Another method
+  challenges them only with clear evidence, and the replacement must be **approved by the user**;
 - with repeated units (pupils in schools, visits of a patient) a **mixed model** joins in, and the check mimics the
   real use: new units, or new cases of units already seen;
 - **time series** are judged by going back in time and forecasting with the data of that moment only;
@@ -70,7 +72,8 @@ suite, for counts, categories, durations, repeated units and time series), 8 fro
 ### Regression suite
 
 The same public datasets are re-run on every change (GitHub Actions): the 16 below, plus `quine`, `WVS`
-(1,500 rows), `BEPS`, `gbsg`, `sleepstudy` and `Seatbelts` from the blind tests. R² is measured on data never
+(1,500 rows), `BEPS`, `gbsg`, `sleepstudy` and `Seatbelts` from the blind tests; `quine` and insurance also run with a
+known formula. R² is measured on data never
 used to build the model (fast mode of the suite).
 
 | Dataset | n | y | Main difficulty | R² unseen: initial → final | Delivered |
@@ -176,6 +179,31 @@ On average 26% less error than repeating the past and 5% less than the published
 but only 65% on Seatbelts, where a new law changes the level halfway through. The method-choice rule was then changed
 because of 200 trials on other series; on these eight it makes no difference overall (−4%).
 
+### Starting from what is already known
+
+In the tests above the published formulas were kept out of the competition. That was a fair exam of the search, but not
+how a statistician works. 28 comparisons of the second and third tests were therefore repeated (no longer blind) with the published formula given
+to the pipeline as known (`formule_note`).
+
+- **Known formula kept** (what happens until the user approves a change): no loss left beyond 1%, except Blackmore, known
+  girls (+2.4%), where the comparison favoured the expert: its way back from logarithms was chosen on the test cases.
+  Without that, the gap is below 1%. Being level with the expert is expected here: it is the expert's formula.
+- **New evidence always approved, without thinking**: a challenger appeared in 7 comparisons out of 28.
+
+| Data | Error when the new method replaces the known one |
+|---|---:|
+| ldeaths | −23% |
+| Seatbelts | −9% |
+| Oxboys | −5% |
+| UN | −3% |
+| SLID | 0% |
+| quine | +3% |
+| USAccDeaths | +11% |
+
+Four better, one equal, two worse: on average it helps (−4%), but not enough to be automatic. This is why the pipeline
+shows the evidence and waits for a decision. Caution has a price too: on UN the course-style model had 15% less error
+than the known formula, but with 193 countries the evidence was sufficient in only 3 folds out of 5.
+
 ### Other trials
 
 Not redistributed here (course material, or licence to be checked).
@@ -243,6 +271,18 @@ checked against the estimates: a surprise is something to explain, not just to r
 }
 ```
 
+A published or previously used formula goes in the same place, with its source (up to three):
+
+```json
+"contesto": {
+  "formule_note": [{"formula": "charges ~ age + bmi * smoker", "fonte": "last year's report"}]
+}
+```
+It is judged on the same unseen cases and delivered unless another method is clearly better (at least 2% less error *and* a
+gain above two standard errors; 20% for time series). Even then report 2 shows "new evidence to approve" and still delivers
+the known formula, until you set `"decisioni": {"supera_noto": true}`. Repeated units: `(x | unita)`; series:
+`"log ARIMA(0,1,1)(0,1,1)"`.
+
 The kind of model follows from what y is:
 
 | y | Model | Config |
@@ -275,7 +315,7 @@ test of how far AI can automate expert analytical work. The division of labour i
 pipeline itself follows: the human sets the goal, judges the trade-offs and decides at the
 checkpoints; the AI implements, tests on real datasets and records what it learns.
 
-The process is documented: `references/lezioni_apprese.md` holds **166 numbered lessons**, each from a
+The process is documented: `references/lezioni_apprese.md` holds **168 numbered lessons**, each from a
 real failure on a real dataset (a rule that removed the strongest interaction, a model that
 extrapolated to RMSE in the millions, a report that compared in-sample with out-of-sample numbers...),
 with the fix. `references/regole_e_soglie.md` lists every threshold with its source (course material,
@@ -300,7 +340,7 @@ SKILL.md, AGENTS.md, CLAUDE.md   instructions for AI agents (Claude / any agent)
 scripts/      rm_run.R (entry point), rm_lib.R (pipeline), rm_gara.R (competition, intervals, honest p-values),
               rm_famiglie.R (categories and durations), rm_serie.R (time series), rm_prevedi.R (predict new cases), rm_report.R (HTML),
               rm_suite.R (tests), rm_esperienza.R (which steps helped in past runs)
-collaudi/     configs of the 22 test datasets + riferimento.json (reference results)
+collaudi/     configs of the 24 checks (22 datasets, 2 of them also with a known formula) + riferimento.json (reference results)
 data/         test datasets (see data/SOURCES.md for sources and licenses)
 references/   lessons learned and thresholds
 examples/     example HTML reports

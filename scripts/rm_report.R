@@ -228,11 +228,13 @@ frase_obiettivo <- function(cfg) { o <- cfg$obiettivo %||% ""; if (!nzchar(o)) r
     effetto = sprintf("la stima dell'effetto di %s: tutte le altre variabili restano nel modello come controlli, anche se non significative.", h(cfg$x_interesse %||% "una variabile")), "")) }
 # la domanda dichiarata prima di guardare i risultati (config contesto): apre ogni report
 frase_contesto <- function(cfg) { k <- cfg$contesto; dom <- c(unlist(k$domanda), unlist(cfg$consegna)); dom <- c(dom[nzchar(dom)], "")[1]; if (!nzchar(dom)) return(character())
-  voci <- c(decisione = "A che cosa serve", popolazione = "Su chi vale", momento = "Quando si prevede", errore_grave = "L'errore che costa di piu'", cosa_si_sa = "Che cosa si sa gia'")
+  voci <- c(decisione = "A che cosa serve", popolazione = "Su chi vale", momento = "Quando si prevede", errore_grave = "L'errore che costa di piu'", cosa_si_sa = "Che cosa si sa gia'", formule_note = "Formule gia' note")
+  fn <- formule_note(cfg); if (!is.null(fn)) k$formule_note <- paste0(fn$formula, ifelse(nzchar(fn$fonte), paste0(" (", fn$fonte, ")"), ""))
   voci <- voci[filtra(names(voci), function(n) nzchar(paste(unlist(k[[n]]), collapse = "")))]
   c("<div class='nota'>", sprintf("<p><strong>La domanda.</strong> %s</p>", h(dom)), sprintf("<p><strong>%s:</strong> %s</p>", voci, vapply(names(voci), function(n) h(paste(unlist(k[[n]]), collapse = "; ")), "")), "</div>") }
 concorrente <- function(sc) !is.null(sc) && !sc$chi %in% c("iniziale", "finale")
-spiega_metodo <- function(m) c(elastic = "L'<strong>elastic net</strong> non decide quali variabili stanno dentro e quali fuori: le tiene e ne riduce il peso quanto basta a non inseguire il caso. I singoli coefficienti non si leggono come nella regressione; si legge la tabella qui sotto.",
+spiega_metodo <- function(m) c(noto = "Si consegna una <strong>formula gia' nota</strong>: un'analisi precedente o la conoscenza del tema, messa alla prova con gli altri metodi. Resta finche' un'evidenza netta, sui casi mai visti, non la smentisce. I coefficienti sono ristimati su questi dati.",
+  elastic = "L'<strong>elastic net</strong> non decide quali variabili stanno dentro e quali fuori: le tiene e ne riduce il peso quanto basta a non inseguire il caso. I singoli coefficienti non si leggono come nella regressione; si legge la tabella qui sotto.",
   gam = "Il <strong>GAM</strong> disegna una curva liscia per ogni variabile quantitativa invece di una retta, e appiattisce quelle inutili. Si legge con la tabella qui sotto, non con i coefficienti.",
   misto = "Il <strong>modello misto</strong> da' a ogni unita' un suo livello (e, se serve, un suo effetto), tirato verso la media quando i dati dell'unita' sono pochi. Per un'unita' gia' vista usa la sua storia; per una nuova usa solo le variabili.",
   conteggi = "La <strong>regressione binomiale negativa</strong> e' fatta per i conteggi: non prevede mai meno di zero e ammette che i valori alti siano piu' variabili. I coefficienti moltiplicano il numero atteso.",
@@ -245,10 +247,11 @@ tab_onesti <- function(po, come) { if (is.null(po)) return(character())
   c("<h3>Quali variabili sono davvero solide</h3>", sprintf("<p>Un modello scelto guardando i dati trova i suoi stessi termini troppo significativi. Qui ogni variabile e' ricontrollata in modo onesto: %s.</p>", h(come)), tab_html(setNames(po, c("variabile", "p_dopo la scelta", "p_onesto", "lettura")))) }
 sezione_gara <- function(st, cfg, y) {
   g <- st$gara; if (is.null(g)) return(character()); bin <- g$tipo == "binaria"; t <- as.data.frame(g$tab)
-  q <- data.frame(metodo = unname(nomi_gara[rownames(t)]), if (bin) t[c("Brier", "Brier_skill", "AUC", "acc_0.5")] else t[c("MAE", "RMSE", "R2_fuori_campione", "distorsione_media")], check.names = FALSE)
-  c("<h2>La gara tra metodi</h2>", sprintf("<p>Lo stesso problema risolto in modi diversi, giudicati sugli stessi %s casi mai visti. Un metodo meno leggibile vince solo se sbaglia almeno il 2%% in meno e il vantaggio supera il margine del caso.</p>", n_it(g$n)),
-    tab_html(q, evidenzia = rownames(t) == g$chi), if (g$chi != g$migliore) sprintf("<p>Per sola previsione farebbe meglio: %s. La domanda pero' chiede di spiegare, quindi si consegna un modello che si legge.</p>", h(nomi_gara[[g$migliore]])),
-    if (!g$chi %in% c("iniziale", "finale")) sprintf("<p>%s</p>", spiega_metodo(g$chi)),
+  q <- data.frame(metodo = vapply(rownames(t), nome_metodo, "", cfg = cfg), if (bin) t[c("Brier", "Brier_skill", "AUC", "acc_0.5")] else t[c("MAE", "RMSE", "R2_fuori_campione", "distorsione_media")], check.names = FALSE)
+  c("<h2>La gara tra metodi</h2>", sprintf("<p>Lo stesso problema risolto in modi diversi, giudicati sugli stessi %s casi mai visti. %s</p>", n_it(g$n), if (is.null(g$noto)) "Un metodo meno leggibile vince solo se sbaglia almeno il 2% in meno e il vantaggio supera il margine del caso." else "Il punto di partenza e' la formula gia' nota: un altro metodo la mette in discussione solo con un'evidenza netta, e la sostituzione va approvata."),
+    tab_html(q, evidenzia = rownames(t) == g$chi), if (!is.null(g$noto) && !is.null(g$sfidante) && g$chi == g$noto) sprintf("<div class='nota'><p><strong>Nuova evidenza da approvare.</strong> %s sbaglia il %s%% in meno della formula gia' nota, con un vantaggio di %s errori standard. Per ora si consegna la formula nota. Prima di cambiarla conviene chiedersi perche': dati diversi da quelli di allora? una relazione che nessuno aveva visto? un difetto di questi dati?</p></div>", h(maiusc(nome_metodo(g$sfidante, cfg))), round(100 * g$sfida[g$sfidante, "guadagno"]), fmt1(g$sfida[g$sfidante, "z"], 1)) else if (g$chi != g$migliore) sprintf("<p>Per sola previsione farebbe meglio: %s. La domanda pero' chiede di spiegare, quindi si consegna un modello che si legge.</p>", h(nome_metodo(g$migliore, cfg))),
+    if (!g$chi %in% c("iniziale", "finale")) sprintf("<p>%s</p>", spiega_metodo(sub("[0-9]$", "", g$chi))),
+    if (!is.null(st$noto)) c(sprintf("<p><code>%s</code></p><div class='scroll'>", h(st$noto$testo)), tab_html(st$noto$coef), "</div>"),
     if (!is.null(st$irr)) { s <- summary(st$irr)$coefficients; c("<h3>Di quanto si moltiplica il numero atteso</h3><div class='scroll'>", tab_html(data.frame(termine = rownames(s), moltiplica_per = exp(s[, 1]), `IC 2,5%` = exp(s[, 1] - 1.96 * s[, 2]), `IC 97,5%` = exp(s[, 1] + 1.96 * s[, 2]), p = s[, 4], check.names = FALSE)), "</div>") },
     if (!is.null(st$lettura)) tab_lettura(st$lettura, y, if (bin) "effetto sulla probabilita'" else paste("effetto su", y)),
     if (!is.null(st$misto)) { m <- st$misto; c("<h2>Quanto conta l'unita'</h2>", sprintf("<p>I casi sono raggruppati in %s unita'. A parita' di variabili, il <strong>%s%%</strong> di cio' che resta da spiegare e' una differenza stabile tra unita'. %s</p>", n_it(m$n), round(100 * m$icc), if (m$note) "Gli errori di questa pagina sono misurati su casi nuovi di unita' gia' viste." else "Gli errori di questa pagina sono misurati su unita' mai viste: per quelle gia' viste il modello misto puo' fare meglio (config <code>prevedi_per</code>: <code>unita_note</code>)."),
@@ -270,7 +273,7 @@ verdetto_lineare <- function(sc, y, st) {
             fmt(fin[["MAE"]]), h(y), h(y), fmt(med), round(100 * fin[["MAE"]] / abs(med))),
     sprintf("<p>Senza modello, rispondendo sempre con il valore tipico, si sbaglierebbe di %s: il modello toglie il <strong>%s%%</strong> dell'errore. %s sbagliava di %s.</p>",
             fmt(naive), round(100 * (1 - fin[["MAE"]] / naive)), if (concorrente(sc)) "Il miglior modello del percorso del corso" else if (sc$chi == "iniziale") "Il modello finale (con trasformazioni e selezione)" else "Il modello iniziale (tutte le variabili, nessun accorgimento)", fmt(alt[["MAE"]])),
-    sprintf("<p><strong>Quanto spiega:</strong> R&sup2; su dati nuovi %s, segnale <strong>%s</strong>: %s.</p>", fmt(r2), giudizio_r2(r2), frase_r2(r2)),
+    sprintf("<p><strong>Quanto spiega:</strong> R&sup2; su dati nuovi %s, segnale <strong>%s</strong>: %s.</p>", fmt(r2), giudizio_r2(r2), if (grepl("^noto", sc$chi) && !is.null(st$gara$sfidante)) "e' quanto spiega la formula gia' nota; con questi dati un altro metodo spiega di piu' (vedi sotto)" else frase_r2(r2)),
     sprintf("<p><strong>Modello consegnato: %s.</strong> %s.%s</p>", h(sc$nome %||% sc$chi), h(maiusc(sc$motivo)),
             if (sc$chi == "iniziale") " La sezione 'Modello consegnato' qui sotto ne riporta i coefficienti; il resto della pagina descrive il modello finale esaminato e scartato." else ""),
     frase_obiettivo(st$cfg),
@@ -554,13 +557,13 @@ report_binaria <- function(st, lo, vl, cfr, cfg) {
 # --------------------------------------------------------------------
 report_famiglia <- function(r, cfg) {
   y <- r$y; t <- r$tab; reg <- .RM$reg; dur <- r$tipo == "durata"; e <- t[r$chi, 1]; e0 <- t["naive", 1]; a <- t[r$chi, 3]; a0 <- t["naive", 3]
-  righe <- rownames(t); nm <- c(naive = "nessun modello", nomi_fam)
+  righe <- rownames(t); nm <- c(naive = "nessun modello", vapply(names(nomi_fam), nome_fam, "", cfg = cfg))
   corpo <- c(frase_contesto(cfg), "<div class='verdetto'><h2>In breve</h2>",
     if (dur) sprintf("<p><strong>Presi due casi mai visti, il modello indovina quale arriva prima all'evento %s volte su 100</strong> (a caso sarebbero 50).</p>", round(100 * a)) else
       sprintf("<p><strong>Su 100 casi mai visti indovina la categoria di %s</strong>; rispondendo sempre con la piu' frequente se ne indovinerebbero %s.</p>", round(100 * a), round(100 * a0)),
     sprintf("<p>Le probabilita' previste sbagliano il <strong>%s%%</strong> in meno di chi usa solo le percentuali generali (errore %s: %s contro %s).</p>", round(100 * (1 - e / e0)), r$e_n, fmt(e), fmt(e0)),
     if (e > 0.98 * e0) "<p><strong>Attenzione: il segnale e' quasi nullo.</strong> Questi dati non bastano a prevedere il singolo caso.</p>",
-    sprintf("<p><strong>Modello consegnato: %s.</strong></p>", h(nomi_fam[[r$chi]])), sprintf("<p class='cap'>%s. Numeri misurati su %s casi (%s).</p></div>", h(r$quote), n_it(r$n), h(r$dove)),
+    sprintf("<p><strong>Modello consegnato: %s.</strong></p>", h(nome_fam(r$chi, cfg))), sprintf("<p class='cap'>%s. Numeri misurati su %s casi (%s).</p></div>", h(r$quote), n_it(r$n), h(r$dove)),
     "<h2>La gara tra metodi</h2><p>Stessi casi mai visti per tutti; ogni fold rifa' da capo tutte le scelte. Un metodo meno leggibile vince solo se migliora di almeno il 2% e oltre il margine del caso.</p>",
     tab_html(data.frame(metodo = unname(nm[righe]), t, check.names = FALSE), evidenzia = righe == r$chi), if (r$chi %in% c("elastic", "libero")) sprintf("<p>%s</p>", spiega_metodo(r$chi)))
   if (!is.null(r$lettura)) { l <- r$lettura; if (dur) names(l)[5] <- sprintf("eventi in piu' entro %s (su 100)", fmt(r$oriz[2])) else names(l)[-(1:4)] <- paste0(names(l)[-(1:4)], " (punti %)")

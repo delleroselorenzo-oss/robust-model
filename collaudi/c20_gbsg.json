@@ -1,0 +1,10 @@
+{
+  "dati": "data/20_gbsg.csv.gz",
+  "y": "rfstime",
+  "tipo_y": "durata",
+  "colonna_evento": "status",
+  "contesto": {
+    "domanda": "Dopo quanto tempo torna il tumore al seno, e in quali pazienti prima?"
+  },
+  "obiettivo": "previsivo"
+}

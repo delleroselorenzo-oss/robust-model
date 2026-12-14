@@ -76,6 +76,9 @@ reset_stat <- function(m) tryCatch(unname(resettest(m, power = 2, type = "fitted
 shapiro_w <- function(r) { r <- r[!is.na(r)]; if (length(r) > 5000) { set.seed(1); r <- sample(r, 5000) }
   shapiro.test(r)$statistic }
 termini <- function(m) attr(terms(m), "term.labels")
+# filtro logico che regge anche l'insieme vuoto: sapply() su zero colonne restituisce una lista e x[lista] e' un errore
+# (dataset senza nessuna x numerica: lezione 153)
+filtra <- function(x, f, ...) vapply(x, function(z) isTRUE(unname(f(z, ...))), logical(1))
 # modelli con formula e dati incorporati nella chiamata: update(), stepAIC(), boxcox() e Boot()
 # funzionano da qualunque ambiente (altrimenti cercano oggetti che non vedono)
 # minimi quadrati pesati (WLS): se i dati hanno la colonna .w (pesi, config "pesi") lm la usa come weights;
@@ -217,7 +220,7 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
     length(z) >= 30 && mean(grepl("^[$€£]?\\s*-?[0-9][0-9.,]*(\\s+[A-Za-z]{1,5}|\\s*%)?$", head(z, 5000))) > 0.9 })
   prof$segnalazione[numtesto] <- "NUMERO SCRITTO COME TESTO (unita' o separatori): convertire in codice_preparazione, es. as.numeric(gsub('[^0-9.]', '', x))"
   # versioni alternative della stessa misura (budget e budget_2013 rivalutato): nomi con prefisso comune e |cor| > 0,95
-  numv <- names(d)[sapply(d, is.numeric)]
+  numv <- names(d)[filtra(d, is.numeric)]
   prof$versione_di <- ""
   for (a in numv) for (b in numv) if (a != b && startsWith(b, a) && nchar(b) > nchar(a)) {
     r <- suppressWarnings(cor(d[[a]], d[[b]], use = "pairwise.complete.obs"))
@@ -227,13 +230,13 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
   # valori di gruppo ripetuti: una numerica costante dentro i gruppi di una colonna-codice ripetuta
   # (tariffa del Titanic = prezzo del biglietto, ripetuto per ogni passeggero dello stesso biglietto)
   prof$valore_di_gruppo <- ""
-  cod <- names(d)[sapply(d, function(z) { if (!is.character(z)) return(FALSE); u <- length(unique(z[!is.na(z)]))
+  cod <- names(d)[filtra(d, function(z) { if (!is.character(z)) return(FALSE); u <- length(unique(z[!is.na(z)]))
     u >= 10 && u < 0.95 * n && mean(duplicated(z[!is.na(z)]) | duplicated(z[!is.na(z)], fromLast = TRUE)) > 0.1 })]
-  rip0 <- names(d)[sapply(names(d), function(v) { x <- d[[v]]; u <- length(unique(x[!is.na(x)]))
+  rip0 <- names(d)[filtra(names(d), function(v) { x <- d[[v]]; u <- length(unique(x[!is.na(x)]))
     grepl("(^|_)id$|_id_|^id_|codice|code", v, ignore.case = TRUE) && u > 0.5 * n && u < n })]   # unita' ripetute: non sono gruppi
   for (cc in setdiff(cod, rip0)) { g <- d[[cc]]; tg <- table(g); multi <- names(which(tg >= 2)); if (length(multi) < 10) next
     if (median(tg[multi]) > 10) next          # gruppi piccoli (biglietti, famiglie), non categorie ampie (anno + esito)
-    for (v in names(d)[sapply(d, function(z) is.numeric(z) && length(unique(z[!is.na(z)])) > 10)]) {
+    for (v in names(d)[filtra(d, function(z) is.numeric(z) && length(unique(z[!is.na(z)])) > 10)]) {
       k <- g %in% multi & !is.na(d[[v]]); if (sum(k) < 20) next
       costante <- tapply(d[[v]][k], g[k], function(z) length(unique(z)) == 1)
       # un totale di gruppo cresce con la dimensione del gruppo (tariffa e passeggeri sul biglietto: rho 0,35);
@@ -257,7 +260,7 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
   k <- prof$etichette != ""
   prof$segnalazione[k] <- paste0("LISTA DI ETICHETTE: ", prof$etichette[k], " -> etichette = {\"", prof$variabile[k], "\": 15} (una dummy per le piu' frequenti)")
   # unita' ripetute: una colonna-codice con valori ripetuti (track_id) -> deduplicare
-  rip <- names(d)[sapply(names(d), function(v) { x <- d[[v]]; u <- length(unique(x[!is.na(x)]))
+  rip <- names(d)[filtra(names(d), function(v) { x <- d[[v]]; u <- length(unique(x[!is.na(x)]))
     grepl("(^|_)id$|_id_|^id_|codice|code", v, ignore.case = TRUE) && u > 0.5 * n && u < n })]
   for (v in rip) prof$segnalazione[prof$variabile == v] <- sprintf("UNITA' RIPETUTE: %d righe in piu' rispetto alle %d unita' -> deduplica = \"%s\" (o divisione per gruppo)",
     n - length(unique(d[[v]])), length(unique(d[[v]])), v)
@@ -265,7 +268,7 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
   # (la stessa miscela provata a diverse eta') = la stessa unita' misurata piu' volte
   {
     xs <- setdiff(names(d), c(y, ".tempo"))
-    for (v in xs[sapply(d[xs], function(z) is.numeric(z) && length(unique(z)) <= 30)]) {
+    for (v in xs[filtra(d[xs], function(z) is.numeric(z) && length(unique(z)) <= 30)]) {
       altre <- setdiff(xs, v); if (length(altre) < 2) next
       k <- do.call(paste, c(d[altre], sep = "|")); nu <- length(unique(k))
       if (nu < 0.8 * n && nu > 0.05 * n && mean(ave(d[[v]], k, FUN = function(z) length(unique(z))) > 1) > 0.2) {
@@ -338,8 +341,8 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
   # valori passati (ritardi): con le righe in ordine di tempo, una colonna uguale a un'altra di k righe prima
   # (cnt_2d_bfr = noleggi di 2 giorni prima): nota solo k periodi prima, quindi inutile per prevedere piu' lontano
   prof$ritardo_di <- ""
-  if (ordinato) { numr <- names(d)[sapply(d, function(z) is.numeric(z) && length(unique(z)) > 20)]
-    numr <- numr[!sapply(d[numr], function(z) { z <- z[!is.na(z)]; all(diff(z) > 0) })]   # contatori (instant, giorni): non sono ritardi
+  if (ordinato) { numr <- names(d)[filtra(d, function(z) is.numeric(z) && length(unique(z)) > 20)]
+    numr <- numr[!filtra(d[numr], function(z) { z <- z[!is.na(z)]; all(diff(z) > 0) })]   # contatori (instant, giorni): non sono ritardi
     for (a in numr) for (b in setdiff(numr, a)) for (k in 1:7) {
       xa <- d[[a]][(k + 1):n]; xb <- d[[b]][1:(n - k)]; ok <- !is.na(xa) & !is.na(xb)
       if (sum(ok) > 30 && mean(xa[ok] == xb[ok]) > 0.95) { prof$ritardo_di[prof$variabile == a] <- sprintf("%s di %d righe prima", b, k); break } } }
@@ -351,7 +354,7 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
     prof$impossibili[k], ": errori di registrazione? -> codici_mancanti o filtro")
   # (b) NA che significano "assenza" (piscina che non c'e'): quando la x e' NA, un'altra
   #     colonna numerica vale 0 quasi sempre, e quasi mai 0 quando la x e' presente
-  numc <- names(d)[sapply(d, is.numeric)]
+  numc <- names(d)[filtra(d, is.numeric)]
   prof$na_significa <- sapply(names(d), function(v) {
     ind <- is.na(d[[v]]); if (sum(ind) < max(20, 0.005 * n) || sum(!ind) < 5) return("")   # 5 metadati mancanti non sono un'assenza strutturale
     for (w in setdiff(numc, v)) { z <- d[[w]]
@@ -363,7 +366,7 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
     "" })
   # totali = somma esatta di altre colonne (da chiedere: totale, parti o totale + quote)
   prof$totale_di <- ""
-  numt <- numc[sapply(d[numc], function(z) mean(is.na(z)) <= 0.2 && isTRUE(sd(z, na.rm = TRUE) > 0))]
+  numt <- numc[filtra(d[numc], function(z) mean(is.na(z)) <= 0.2 && isTRUE(sd(z, na.rm = TRUE) > 0))]
   if (length(numt) >= 3 && length(numt) <= 150) for (v in numt) {
     altri <- setdiff(numt, v); cc <- complete.cases(d[c(v, altri)]); if (sum(cc) < 30) next
     m <- tryCatch(lm(d[[v]][cc] ~ as.matrix(d[cc, altri])), error = function(e) NULL)
@@ -376,7 +379,7 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
   }
   # trasformazioni gia' calcolate (log, quadrati, scale): correlazione di rango ~ 1 con un'altra colonna
   prof$trasformazione_di <- ""
-  nt <- numc[sapply(d[numc], function(z) length(unique(z[!is.na(z)])) > 10)]
+  nt <- numc[filtra(d[numc], function(z) length(unique(z[!is.na(z)])) > 10)]
   if (length(nt) >= 2) {
     R <- suppressWarnings(cor(d[nt], method = "spearman", use = "pairwise.complete.obs"))
     for (i in seq_along(nt)) for (j in seq_along(nt)) if (i != j && isTRUE(abs(R[i, j]) > 0.999)) {
@@ -404,8 +407,8 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
     prof$segnalazione[k] <- paste0("|cor con y| > 0.8: molto legata a y; controllare che non sia la y stessa o una sua parte (leakage)",
       ifelse(prof$segnalazione[k] == "", "", paste0("; ", prof$segnalazione[k])))
     # y ricostruibile da una combinazione lineare delle altre numeriche (es. totale = somma di parti)
-    num <- setdiff(names(d)[sapply(d, is.numeric)], c(y, ".w"))
-    num <- num[sapply(d[num], function(x) mean(is.na(x)) <= 0.2 && isTRUE(sd(x, na.rm = TRUE) > 0))]
+    num <- setdiff(names(d)[filtra(d, is.numeric)], c(y, ".w"))
+    num <- num[filtra(d[num], function(x) mean(is.na(x)) <= 0.2 && isTRUE(sd(x, na.rm = TRUE) > 0))]
     if (length(num) >= 2 && sum(complete.cases(d[c(y, num)])) > length(num) + 10) {
       cc <- complete.cases(d[c(y, num)])
       m <- tryCatch(lm(d[[y]][cc] ~ as.matrix(d[cc, num])), error = function(e) NULL)
@@ -417,7 +420,7 @@ profilo <- function(d, y = NULL, ordinato = FALSE) {
       }
     }
   }
-  if (!is.null(y) && y %in% names(d) && y_binaria(d[[y]], list())) for (v in setdiff(names(d)[sapply(d, is.numeric)], y)) {
+  if (!is.null(y) && y %in% names(d) && y_binaria(d[[y]], list())) for (v in setdiff(names(d)[filtra(d, is.numeric)], y)) {
     sv <- spia_varianza(d[[v]], d[[y]]); k <- prof$variabile == v
     if (nzchar(sv)) prof$segnalazione[k] <- paste0("RILEVATA IN MODO DIVERSO NELLE DUE CLASSI? ", sv,
       ": controllare se per una classe e' stimata o imputata (allora tradisce y: escluderla)", ifelse(prof$segnalazione[k] == "", "", paste0("; ", prof$segnalazione[k]))) }
@@ -451,7 +454,7 @@ prepara_base <- function(d, cfg) {
         k <- d[[v]] %in% unlist(cm[[v]]); d[[v]][k] <- NA
         registra(F, "0.8", paste("codici mancanti", v), paste(sum(k), "valori:", paste(unlist(cm[[v]]), collapse = ",")),
                  "codice numerico che significa 'non rilevato'", "trasformati in NA", "UTENTE") }
-    } else { cm <- unlist(cm); for (v in setdiff(names(d)[sapply(d, is.numeric)], c(y, ".w"))) {
+    } else { cm <- unlist(cm); for (v in setdiff(names(d)[filtra(d, is.numeric)], c(y, ".w"))) {
         k <- d[[v]] %in% cm; if (any(k)) { d[[v]][k] <- NA
           registra(F, "0.8", paste("codici mancanti", v), paste(sum(k), "valori"), "codici globali", "trasformati in NA", "UTENTE") } } }
   }
@@ -524,6 +527,8 @@ prepara_base <- function(d, cfg) {
     sep <- c(",", ";", "|")[which.max(sapply(c(",", ";", "|"), function(s) mean(grepl(s, x, fixed = TRUE))))]
     tok <- lapply(strsplit(x, sep, fixed = TRUE), trimws); top <- names(sort(table(unlist(tok)), decreasing = TRUE))
     top <- head(setdiff(top, ""), k)
+    if (!is.null(cfg$.etichette_usate[[v]])) top <- cfg$.etichette_usate[[v]]       # casi nuovi: le etichette sono quelle del modello
+    .RM$etichette_usate[[v]] <- top
     for (e in top) d[[make.names(paste0(v, "_", e))]] <- as.integer(vapply(tok, function(t) e %in% t, logical(1)))
     d[[paste0(v, "_n")]] <- lengths(lapply(tok, function(t) t[nzchar(t)]))       # quante etichette ha la riga
     d[[v]] <- NULL
@@ -577,7 +582,7 @@ prepara_apprendi <- function(d, cfg) {
   if (length(tenute_na)) registra(F, "0.8", "x con NA > 20% tenute e imputate", paste(tenute_na, collapse = ", "),
              sprintf("soglia alzata a %.0f%% dall'utente (mancanti giudicati casuali)", 100 * na_max), "imputate", "UTENTE")
   # costanti
-  cost <- setdiff(names(d)[sapply(d, function(x) length(unique(x[!is.na(x)])) <= 1)], y)
+  cost <- setdiff(names(d)[filtra(d, function(x) length(unique(x[!is.na(x)])) <= 1)], y)
   if (length(cost)) { d[cost] <- NULL
     registra(F, "0.3", "x costanti", paste(cost, collapse = ", "), "varianza zero", "eliminate") }
   # caratteri -> fattori; livelli rari -> "Altro"
@@ -599,10 +604,10 @@ prepara_apprendi <- function(d, cfg) {
     }
   }
   # fattori con un solo livello dopo le ricodifiche
-  uno <- names(d)[sapply(d, function(x) is.factor(x) && nlevels(droplevels(x)) < 2)]
+  uno <- names(d)[filtra(d, function(x) is.factor(x) && nlevels(droplevels(x)) < 2)]
   if (length(uno)) d[uno] <- NULL
   attr(d, "stato_prep") <- list(colonne = names(d),
-    livelli = lapply(d[sapply(d, is.factor)], levels), effetti_gruppo = eff_g)
+    livelli = lapply(d[filtra(d, is.factor)], levels), effetti_gruppo = eff_g)
   if (nrow(d) == length(rn0)) rownames(d) <- rn0   # i nomi di riga servono a ritrovare l'unita' (gruppo)
   d
 }
@@ -612,8 +617,8 @@ descrittive <- function(d, y) {
   sy <- c(n = length(yy), media = mean(yy), mediana = median(yy), sd = sd(yy), min = min(yy),
           max = max(yy), asimmetria = skew(yy), curtosi = kurt(yy), quota_y_le_0 = mean(yy <= 0))
   salva_tab(t(t(round(sy, 3))), "0_descrittive_y")
-  num <- setdiff(names(d)[sapply(d, is.numeric)], c(y, ".w")); fat <- names(d)[sapply(d, is.factor)]
-  cy <- sort(sapply(num, function(v) cor(d[[v]], yy, use = "complete.obs")), decreasing = TRUE)
+  num <- setdiff(names(d)[filtra(d, is.numeric)], c(y, ".w")); fat <- names(d)[filtra(d, is.factor)]
+  cy <- sort(vapply(num, function(v) cor(d[[v]], yy, use = "complete.obs"), 0), decreasing = TRUE)      # vapply: con sole x qualitative resta un vettore vuoto
   salva_tab(data.frame(cor_con_y = round(cy, 3)), "0_correlazioni_y")
   an <- t(sapply(fat, function(v) { a <- anova(lm(yy ~ d[[v]]))
     c(livelli = nlevels(d[[v]]), F = a$`F value`[1], p = a$`Pr(>F)`[1], R2 = a$`Sum Sq`[1] / sum(a$`Sum Sq`)) }))
@@ -679,7 +684,7 @@ imputa <- function(d, y, metodo = "mice", seed = 500, per_gruppo = NULL) {
 # il modello iniziale usa solo le righe complete: un fattore puo' restarvi con un solo livello
 x_iniziali <- function(d, y) {
   x <- setdiff(names(d), c(y, ".w", .RM$ausiliarie)); cc <- complete.cases(d[c(y, x)])   # le ausiliarie servono solo a mice
-  x[!sapply(x, function(v) is.factor(d[[v]]) && nlevels(droplevels(d[[v]][cc])) < 2)]
+  x[!filtra(x, function(v) is.factor(d[[v]]) && nlevels(droplevels(d[[v]][cc])) < 2)]
 }
 modello_iniziale <- function(d, y) {
   x <- x_iniziali(d, y)
@@ -688,7 +693,7 @@ modello_iniziale <- function(d, y) {
            sprintf("n=%d p=%d R2=%.3f AIC=%.1f", nobs(fit0), length(coef(fit0)), summary(fit0)$r.squared, AIC(fit0)),
            "termine di confronto", "stimato su tutte le x")
   png_apri("0_diagnostica_fit0", 9, 7); par(mfrow = c(2, 2)); plot(fit0, cex = .4); dev.off()
-  num <- x[sapply(d[x], is.numeric)]
+  num <- x[filtra(d[x], is.numeric)]
   if (length(num)) { png_apri("0_avplots_fit0", 10, 7)
     try(avPlots(fit0, terms = as.formula(paste("~", paste(head(num, 6), collapse = "+"))),
                 col = adjustcolor("black", .25), pch = 16, cex = .5), silent = TRUE); dev.off() }
@@ -781,7 +786,7 @@ collinearita <- function(d, y, cfg) {
              paste("tolgo", v, "- se e' piu' interpretabile di quelle con cui e' legata, scambiare (escludi le altre)"), "PROPOSTA")
   }
   # (b) chi-quadro normalizzato tra coppie di qualitative
-  fat <- x[sapply(d[x], is.factor)]
+  fat <- x[filtra(d[x], is.factor)]
   chi <- chi_norm_coppie(d, fat)
   if (!is.null(chi)) salva_tab(head(chi, 15), "1_chi_quadro_normalizzato")
   F_di <- function(xx) { m <- lmx(f_da_termini(y, xx), data = d)
@@ -802,7 +807,7 @@ collinearita <- function(d, y, cfg) {
     registra(F, "1.5", paste("chi-norm", cp[1], "-", cp[2]), round(chi$chi_norm[1], 3),
              paste("chi-norm >", soglia_chi), sprintf("tolgo %s, tengo %s (AIC senza %s = %.1f, senza %s = %.1f; i livelli si riducono poi con l'optimal grouping)",
              via, resta, via, a_s[via], resta, a_s[resta]), "PROPOSTA")
-    chi <- chi_norm_coppie(d, x[sapply(d[x], is.factor)])
+    chi <- chi_norm_coppie(d, x[filtra(d[x], is.factor)])
   }
   # (c) VIF / tolleranza (GVIF^(1/(2Df)) al quadrato, confrontabile con la soglia del VIF)
   # regola: prendo la x con VIF massimo, trovo la sua "compagna" (la x che, tolta, le abbassa
@@ -860,7 +865,7 @@ collinearita <- function(d, y, cfg) {
   m <- lmx(f_da_termini(y, x), data = d); vt <- vif_tab(m)
   if (!is.null(vt)) salva_tab(vt[order(-vt$VIF_equiv), ], "1_vif_finale")
   # avvisi che la regola non impone ma che vanno guardati (scelte di merito)
-  chi2 <- chi_norm_coppie(d, x[sapply(d[x], is.factor)])
+  chi2 <- chi_norm_coppie(d, x[filtra(d[x], is.factor)])
   if (!is.null(chi2)) for (j in which(chi2$chi_norm > 0.5)) registra(F, "1.5", paste("chi-norm", chi2$x1[j], "-", chi2$x2[j]),
     round(chi2$chi_norm[j], 3), "tra 0.5 e 0.8: la regola non impone nulla", 
     "valutare nel merito (una delle due e' nota solo dopo y? misurano la stessa cosa?)", "PROPOSTA")
@@ -913,7 +918,7 @@ boxcox_scelta <- function(d, y, x, cfg) {
 
 grouping_fattori <- function(d, yv, x, cfg) {
   F <- "2_trasformazioni"
-  fat <- x[sapply(d[x], function(z) is.factor(z) && nlevels(z) > 2)]
+  fat <- x[filtra(d[x], function(z) is.factor(z) && nlevels(z) > 2)]
   if (!length(fat)) return(list(d = d, x = x, tab = NULL, mappe = list()))
   no_og <- unlist(cfg$decisioni$no_grouping)
   fat <- setdiff(fat, no_og)
@@ -951,11 +956,11 @@ grouping_fattori <- function(d, yv, x, cfg) {
 
 trasforma_x <- function(d, yv, x, cfg) {
   F <- "2_trasformazioni"
-  num <- x[sapply(d[x], function(z) is.numeric(z) && length(unique(z)) >= 5)]
+  num <- x[filtra(d[x], function(z) is.numeric(z) && length(unique(z)) >= 5)]
   termini_x <- setNames(as.list(x), x)                 # ogni x -> vettore di termini
   if (!length(num)) return(list(termini = termini_x, tab = NULL))
   asim <- function(z) { s0 <- sd(z); if (!isTRUE(s0 > 0)) 0 else mean((z - mean(z))^3) / s0^3 }
-  skew <- num[sapply(num, function(v) min(d[[v]]) >= 0 && asim(d[[v]]) > 2)]   # x >= 0 con coda lunga (lezione 134)
+  skew <- num[filtra(num, function(v) min(d[[v]]) >= 0 && asim(d[[v]]) > 2)]   # x >= 0 con coda lunga (lezione 134)
   if (requireNamespace("mgcv", quietly = TRUE)) {
     altri <- setdiff(x, num)
     sm <- sapply(num, function(v) { k <- min(10, length(unique(d[[v]])) - 1); paste0("s(", v, ", k=", k, ")") })
@@ -1036,7 +1041,7 @@ soglie_interazioni <- function(d, yv, t_base, sel) {
     v <- strsplit(it, ":")[[1]]; if (length(v) != 2) next
     v <- sapply(v, function(z) if (z %in% names(d)) z else { b <- var_base(z); if (length(b) == 1) b else z }, USE.NAMES = FALSE)   # log(bmi) -> bmi
     if (!all(v %in% names(d))) next
-    fa <- v[sapply(d[v], is.factor)]; nu <- v[sapply(d[v], is.numeric)]
+    fa <- v[filtra(d[v], is.factor)]; nu <- v[filtra(d[v], is.numeric)]
     if (length(fa) != 1 || length(nu) != 1 || length(unique(d[[nu]])) < 20) next
     m0 <- lmx(f_da_termini(yv, c(t_base, sel, add)), data = d); de <- deff_gruppi(m0)
     cc <- unique(signif(quantile(d[[nu]], seq(0.1, 0.9, 0.025), na.rm = TRUE), 2))
@@ -1069,19 +1074,19 @@ interazioni <- function(d, yv, t_base, x, cfg) {
   # non compare con il suo nome tra i termini, e con drop1 restava fuori dallo screening (assicurazioni:
   # in un fold bmi diventava log(bmi) e l'interazione fumo x BMI, la piu' forte del dataset, spariva)
   tb <- termini(m)
-  fv <- sapply(x, function(v) { tv <- tb[sapply(tb, function(tt) v %in% var_base(tt))]
+  fv <- sapply(x, function(v) { tv <- tb[filtra(tb, function(tt) v %in% var_base(tt))]
     if (!length(tv)) return(NA_real_)
     m1 <- tryCatch(lmx(f_da_termini(yv, setdiff(tb, tv)), data = d), error = function(e) NULL)
     if (is.null(m1)) NA_real_ else tryCatch(anova(m1, m)$F[2], error = function(e) NA_real_) })
   imp <- names(sort(fv[is.finite(fv)], decreasing = TRUE))
-  fat <- imp[sapply(d[imp], is.factor)]; num <- imp[sapply(d[imp], is.numeric)]
+  fat <- imp[filtra(d[imp], is.factor)]; num <- imp[filtra(d[imp], is.numeric)]
   top <- unique(c(head(fat, 4), head(num, 3)))
   if (length(top) < 2) return(list(it = character(), tab = NULL))
   cp <- combn(top, 2); n <- nrow(d)
   # nell'interazione una x entra nella forma del suo effetto principale se questo e' un solo termine (log(x),
   # sqrt(x)); con i polinomi entra lineare. Con log(budget) come effetto principale, anno:budget grezzo
   # estrapolava sui film piu' costosi (R2 fuori campione negativo)
-  forma_it <- function(v) { tv <- tb[sapply(tb, function(tt) identical(var_base(tt), v)) & !grepl(":", tb)]
+  forma_it <- function(v) { tv <- tb[filtra(tb, function(tt) identical(var_base(tt), v)) & !grepl(":", tb)]
     if (length(tv) == 1 && !grepl("\\^", tv)) tv else v }
   aic0 <- AIC(m); de <- deff_gruppi(m)
   # per ogni coppia provo la forma dell'effetto principale e quella grezza e tengo la migliore per SBC
@@ -1263,7 +1268,7 @@ influenza <- function(m, d, yv, cfg) {
            if (pct > 5) "ATTENZIONE: oltre il 5% -> descrivere chi sono; valutare regressione robusta" else "eliminate", tipo)
   # un livello che scende sotto 10 casi SOLO per la pulizia: non tolgo i suoi influenti, altrimenti il modello
   # perde il livello e non copre piu' quei casi in verifica (diamanti: clarity I1, 693 righe di verifica scoperte)
-  for (v in intersect(names(d)[sapply(d, is.factor)], all.vars(formula(m)))) {
+  for (v in intersect(names(d)[filtra(d, is.factor)], all.vars(formula(m)))) {
     t0 <- table(d[[v]]); t1 <- table(factor(d[[v]][!via], levels = names(t0)))
     salva <- names(t0)[t0 >= 10 & t1 < 10]
     if (length(salva)) { k <- via & d[[v]] %in% salva; via[k] <- FALSE
@@ -1272,7 +1277,7 @@ influenza <- function(m, d, yv, cfg) {
   }
   dd <- droplevels(d[!via, ])
   # livelli rarissimi rimasti (< 10 casi): instabili -> tolgo quelle righe
-  rari <- unlist(lapply(names(dd)[sapply(dd, is.factor)], function(v) {
+  rari <- unlist(lapply(names(dd)[filtra(dd, is.factor)], function(v) {
     if (!v %in% all.vars(formula(m))) return(NULL)
     t <- table(dd[[v]]); if (any(t < 10)) paste0(v, "=", names(t)[t < 10]) }))
   if (length(rari)) {
@@ -1283,8 +1288,8 @@ influenza <- function(m, d, yv, cfg) {
   }
   # fattori diventati costanti
   tt <- termini(m)
-  cost <- names(dd)[sapply(dd, function(z) is.factor(z) && nlevels(z) < 2)]
-  tt <- tt[!sapply(tt, function(t) any(var_base(t) %in% cost))]
+  cost <- names(dd)[filtra(dd, function(z) is.factor(z) && nlevels(z) < 2)]
+  tt <- tt[!filtra(tt, function(t) any(var_base(t) %in% cost))]
   m4 <- lmx(f_da_termini(yv, tt), data = dd)
   # dopo la pulizia un termine puo' diventare non stimabile (coefficiente NA): lo tolgo
   repeat {
@@ -1343,12 +1348,14 @@ eteroschedasticita <- function(m, d) {
 # ---------------------------------------------------------------------
 # FASE 6 - BOOTSTRAP
 # ---------------------------------------------------------------------
+# due analisi lanciate insieme possono chiedere la stessa porta per i processi paralleli: si ripiega su un processo solo
+boot_sicuro <- function(m, R, nc) tryCatch(suppressWarnings(Boot(m, R = R, ncores = nc)), error = function(e) suppressWarnings(Boot(m, R = R, ncores = 1)))
 bootstrap_lm <- function(m, R = 1999, seed = 2026) {
   F <- "6_bootstrap"; reset_fase(F)
   set.seed(seed)
   nc <- max(1, parallel::detectCores() - 1)
   g_b <- gruppi_di(names(residuals(m)))
-  B <- if (is.null(g_b)) suppressWarnings(Boot(m, R = R, ncores = nc)) else boot_cluster(m, R, g_b)   # per unita' se c'e' un gruppo
+  B <- if (is.null(g_b)) boot_sicuro(m, R, nc) else boot_cluster(m, R, g_b)   # per unita' se c'e' un gruppo
   falliti <- sum(apply(is.na(B$t), 1, any))
   b <- coef(m); sb <- apply(B$t, 2, sd, na.rm = TRUE); bias <- colMeans(B$t, na.rm = TRUE) - b
   sw <- sqrt(diag(vc_rob(m))); so <- sqrt(diag(vcov(m)))
@@ -1409,7 +1416,7 @@ effetti_originali <- function(m, dd, lambda, Bmat = NULL, x_orig) {
       if (delta == 0) delta <- 1
       # x entrata solo come log(x): l'effetto naturale e' moltiplicativo (eta' del calcestruzzo: +20 giorni a 3 giorni
       # o a 365 sono cose diverse; il raddoppio ha lo stesso effetto ovunque)
-      tv <- termini(m); tv <- tv[sapply(tv, function(tt) v %in% var_base(tt)) & !grepl(":", tv)]
+      tv <- termini(m); tv <- tv[filtra(tv, function(tt) v %in% var_base(tt)) & !grepl(":", tv)]
       if (length(tv) && all(grepl(paste0("^log\\(", v, "( \\+ 1)?\\)$"), tv)) && all(dd[[v]] > 0)) {
         a <- dd; a[[v]] <- a[[v]] * 2; out[[paste0(v, " x2")]] <- eff(a, dd); next }
       a <- dd; a[[v]] <- a[[v]] + delta
@@ -1555,9 +1562,10 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
   }
   xx <- setdiff(xx, esc)
   # optimal grouping per y binaria sui fattori (> 2 livelli), poi celle con < 5 eventi fuse col vicino
-  uno <- xx[sapply(dL[xx], function(z) is.factor(z) && nlevels(droplevels(z)) < 2)]
+  if (!length(xx)) stop("nessuna x utilizzabile per la logistica: ognuna separa perfettamente i si' dai no. Di solito l'evento o una x sono definiti male")
+  uno <- xx[filtra(dL[xx], function(z) is.factor(z) && nlevels(droplevels(z)) < 2)]
   xx <- setdiff(xx, uno)
-  for (v in xx[sapply(dL[xx], function(z) is.factor(z) && nlevels(z) > 2)]) {
+  for (v in xx[filtra(dL[xx], function(z) is.factor(z) && nlevels(z) > 2)]) {
     og <- og_merge(dL$.yb, dL[[v]], family = "binomial"); nv <- paste0(v, "_b")
     if (og$n_gruppi < 2) { xx <- setdiff(xx, v)
       registra(F, "L.2", paste("grouping binario", v), "1 gruppo", "AIC minimo senza il fattore", "x tolta", "PROPOSTA"); next }
@@ -1586,20 +1594,20 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
     registra(F, "L.2", "warning glm", conditionMessage(w), "possibile separazione", "controllare"); invokeRestart("muffleWarning") })
   se <- summary(g)$coefficients[, 2]
   if (any(se > 5)) { esplosi <- names(se)[se > 5]
-    tt <- termini(g); via <- tt[sapply(tt, function(t) any(sapply(esplosi, function(e) startsWith(e, sub(":.*", "", t)))))]
+    tt <- termini(g); via <- tt[filtra(tt, function(t) any(sapply(esplosi, function(e) startsWith(e, sub(":.*", "", t)))))]
     it <- setdiff(it, via[grepl(":", via)])
     if (length(via[grepl(":", via)])) {
       g <- suppressWarnings(glmx(f_da_termini(".yb", c(xx, it)), dL))
       registra(F, "L.2", "interazioni tolte", paste(via[grepl(":", via)], collapse = ", "),
                "coefficienti esplosi (SE > 5): quasi-separazione", "tolte") }
   }
-  for (v in xx[sapply(xx, function(v) is.numeric(dL[[v]]))]) { sv <- spia_varianza(dL[[v]], dL$.yb)
+  for (v in xx[filtra(xx, function(v) is.numeric(dL[[v]]))]) { sv <- spia_varianza(dL[[v]], dL$.yb)
     if (nzchar(sv)) registra(F, "L.2c", paste("x rilevata in modo diverso nelle due classi?", v), sv, "dispersione molto diversa tra le classi e forma a U: spesso la x e' stimata o imputata per una sola classe",
       "tenuta; se per una classe e' imputata il vantaggio e' falso: escluderla (escludi)", "PROPOSTA") }
   # forma delle numeriche sul logit PRIMA della selezione: una x con effetto non monotono (anno di uscita
   # sugli zeri di Spotify: pochi zeri prima del 2000 e dopo il 2018, molti in mezzo) ha pendenza lineare
   # ~0 e la selezione la scarterebbe. GAM logistico su tutte le numeriche, poi polinomio centrato se AIC -10
-  numL <- xx[sapply(xx, function(v) is.numeric(dL[[v]]) && length(unique(dL[[v]])) >= 5)]   # anche conteggi (dimensione della famiglia)
+  numL <- xx[filtra(xx, function(v) is.numeric(dL[[v]]) && length(unique(dL[[v]])) >= 5)]   # anche conteggi (dimensione della famiglia)
   if (length(numL) && requireNamespace("mgcv", quietly = TRUE)) {
     fg0 <- as.formula(paste(".yb ~", paste(c(setdiff(c(xx, it), numL), sapply(numL, function(v)
       paste0("s(", v, ", k=", min(10, length(unique(dL[[v]])) - 1), ")"))), collapse = " + ")))
@@ -1633,7 +1641,7 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
   if (passo_l == "finale") repeat {     # coefficienti esplosi (SE > 5): quasi-separazione -> tolgo il termine e ristimo
     seL <- summary(gL)$coefficients[-1, 2, drop = TRUE]; if (!length(seL) || max(seL) <= 5) break
     peggiore <- names(seL)[which.max(seL)]
-    tt <- termini(gL); via <- tt[sapply(tt, function(t) startsWith(peggiore, t) || startsWith(peggiore, sub(":.*", "", t)))][1]
+    tt <- termini(gL); via <- tt[filtra(tt, function(t) startsWith(peggiore, t) || startsWith(peggiore, sub(":.*", "", t)))][1]
     if (is.na(via)) break
     # gerarchia: se la x ha potenze piu' alte (x^2, x^3) si semplifica la forma togliendo la piu' alta, mai il
     # termine lineare lasciando le potenze (studenti, media G1-G2: restavano solo (x - 11)^2 e (x - 11)^3, lezione 138)
@@ -1684,7 +1692,7 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
     c(soglia = s, accuratezza = sum(diag(tb)) / sum(tb), sensibilita = tb[2, 2] / sum(tb[2, ]), specificita = tb[1, 1] / sum(tb[1, ])) }))
   salva_tab(round(cl, 3), "8_classificazione")
   # facoltativi: GAM logistico sulle numeriche, DIFCHISQ
-  num <- intersect(termini(gL), names(dL)[sapply(dL, function(z) is.numeric(z) && length(unique(z)) >= 5)])
+  num <- intersect(termini(gL), names(dL)[filtra(dL, function(z) is.numeric(z) && length(unique(z)) >= 5)])
   if (length(num) && requireNamespace("mgcv", quietly = TRUE)) {
     fg <- as.formula(paste(".yb ~", paste(c(setdiff(termini(gL), num), sapply(num, function(v)
       paste0("s(", v, ", k=", min(10, length(unique(dL[[v]])) - 1), ")"))), collapse = " + ")))
@@ -1699,7 +1707,7 @@ logistica <- function(dL, y, x, cfg, interazioni_lin = character(), R_boot = 999
   registra(F, "L.9", "DIFCHISQ > 4", sum(dch > 4), "influenza nella logistica (soglia del corso)",
            "non eliminate di default: l'eliminazione puo' creare separazione", "PROPOSTA")
   BL <- NULL
-  if (R_boot > 0) { set.seed(2026); BL <- suppressWarnings(Boot(gL, R = R_boot, ncores = max(1, parallel::detectCores() - 1)))
+  if (R_boot > 0) { set.seed(2026); BL <- boot_sicuro(gL, R_boot, max(1, parallel::detectCores() - 1))
     # esplosione su scala standardizzata (b * sd della colonna): un polinomio grezzo di una x grande
     # (pressione ~1000, al cubo ~1e9) ha |b| > 10 per costruzione senza alcuna separazione
     sdX <- apply(model.matrix(gL), 2, sd); sdX[sdX == 0] <- NA        # intercetta esclusa
@@ -1844,7 +1852,7 @@ costruisci_lineare <- function(dp, cfg, completo = TRUE) {
   st$et <- eteroschedasticita(fit4, d4)
   R <- cfg$R_boot %||% 1999
   st$boot <- if (R > 0) bootstrap_lm(fit4, R) else NULL
-  t0f <- termini(fit0); t0f <- t0f[sapply(t0f, function(v) !(is.factor(d4[[v]]) && nlevels(droplevels(d4[[v]])) < 2))]
+  t0f <- termini(fit0); t0f <- t0f[filtra(t0f, function(v) !(is.factor(d4[[v]]) && nlevels(droplevels(d4[[v]])) < 2))]
   st$fin <- finale(lmx(f_da_termini(y, t0f), data = d4), fit4, d4, y, lambda, st$boot, names(d4))
   st$perc <- data.frame(passo = c("0 iniziale", "1 collinearita'", "2 trasformazioni", "3 selezione", "4 influenti"),
     y = c(y, y, nome_trasf(lambda), nome_trasf(lambda), nome_trasf(lambda)),
@@ -1946,7 +1954,7 @@ dividi <- function(d, cfg) {
   # di quel livello, prese da quelle non usate. Selezionare sulle x non distorce l'OLS non pesato
   # (Winship & Radbill 1994); i conteggi del dataset intero decidono poi quali livelli sono davvero rari
   min_liv <- cfg$livelli_rari_min %||% 30
-  fat <- setdiff(names(d)[sapply(d, function(z) (is.character(z) || is.factor(z) || is.logical(z)) &&
+  fat <- setdiff(names(d)[filtra(d, function(z) (is.character(z) || is.factor(z) || is.logical(z)) &&
                                    length(unique(z)) <= max(2, 0.3 * n))], c(y, ".tempo", ".w"))
   conteggi <- lapply(d[fat], function(z) table(as.character(z)))
   if (modo != "cv" && length(fat) && is.null(.RM$gruppi)) {   # con unita' ripetute si aggiungerebbero righe, non unita' intere
@@ -2152,7 +2160,7 @@ salva_esperienza <- function(cfg, tipo, n, p, sp, naive, consegnato) {
   riga <- data.frame(data = format(Sys.Date()), dataset = basename(cfg$dati), y = cfg$y, tipo = tipo, obiettivo = cfg$obiettivo, errore = if (is.null(sp)) NA else sp$met, n = n, parametri = p,
     naive = naive, iniziale = g("iniziale"), collinearita = g("collinearita"), trasformazioni = g("trasformazioni"), selezione = g("selezione"), completo = g("completo"), aic = g("aic"), finale = g("finale"),
     passo_usato = if (tipo == "binaria") cfg$fino_a_logit %||% "finale" else cfg$fino_a, consegnato = consegnato %||% NA)
-  f <- file.path(cfg$output, "esperienza.csv"); if (file.exists(f)) { e <- read.csv(f, stringsAsFactors = FALSE); riga <- rbind(e[e$tipo != tipo, ], riga) }   # lineare e logistica: una riga ciascuna
+  f <- file.path(cfg$output, "esperienza.csv"); if (file.exists(f)) { e <- read.csv(f, stringsAsFactors = FALSE); e <- e[e$tipo != tipo, ]; for (k in setdiff(names(e), names(riga))) riga[[k]] <- NA; if (nrow(e)) riga <- rbind(e[names(riga)], riga) }   # lineare e logistica: una riga ciascuna
   write.csv(riga, f, row.names = FALSE)
 }
 
@@ -2331,7 +2339,7 @@ verifica_lineare <- function(st, div, cfg) {
   med_c <- median(st$d[[y]]); mean_c <- mean(st$d[[y]])
   fit0i <- lmx(formula(st$fit0), st$d_imp)                     # modello iniziale, stessi dati imputati
   # secondo termine di paragone: la sola x piu' legata a y (quanto aggiungono tutte le altre?)
-  num_x <- setdiff(names(st$d_imp)[sapply(st$d_imp, is.numeric)], y)
+  num_x <- setdiff(names(st$d_imp)[filtra(st$d_imp, is.numeric)], y)
   x_top <- if (length(num_x)) num_x[which.max(abs(sapply(num_x, function(v) cor(st$d_imp[[v]], st$d_imp[[y]]))))] else NULL
   fit1x <- if (!is.null(x_top)) lmx(f_da_termini(y, x_top), st$d_imp) else NULL
   righe <- list(); dv_list <- list(); cal <- list()
@@ -2543,7 +2551,7 @@ cv_procedura <- function(dp, cfg, K = 5) {
     yh4[fold == k] <- yinv(prevedi_sicuro(s$fit4, dv), s$lambda, residuals(s$fit4))
     pp <- prev_passi(s, dv); for (kp in names(pp)) { if (is.null(yhp[[kp]])) yhp[[kp]] <- rep(NA_real_, nrow(dp)); yhp[[kp]][fold == k] <- pp[[kp]] }
     yh0[fold == k] <- prevedi_sicuro(lmx(formula(s$fit0), s$d_imp), dv)
-    nx <- setdiff(names(s$d_imp)[sapply(s$d_imp, is.numeric)], y)
+    nx <- setdiff(names(s$d_imp)[filtra(s$d_imp, is.numeric)], y)
     if (length(nx)) { xt <- nx[which.max(abs(sapply(nx, function(v) cor(s$d_imp[[v]], s$d_imp[[y]]))))]
       yh1[fold == k] <- prevedi_sicuro(lmx(f_da_termini(y, xt), s$d_imp), dv); x_top <- xt }
     sel[[k]] <- unique(sub("_og$", "", unlist(lapply(termini(s$fit4), var_base))))
@@ -2643,9 +2651,10 @@ verifica_logistica <- function(st, lo, div) {
 }
 cv_logistica <- function(cvr, dp, cfg, it_lin) {
   y <- cfg$y; p <- p_tut <- p_aic <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); prev <- NA
-  vecchio <- isTRUE(.RM$quiet); .RM$quiet <- TRUE; on.exit(.RM$quiet <- vecchio)
+  vecchio <- isTRUE(.RM$quiet); .RM$quiet <- TRUE; on.exit(.RM$quiet <- vecchio); st_k <- list()
   for (k in seq_along(cvr$st_k)) { sk <- cvr$st_k[[k]]; if (is.null(sk)) next
     lo <- tryCatch(logistica(sk$st$d1, y, sk$st$x1, cfg, it_lin, 0), error = function(e) NULL); if (is.null(lo)) next
+    st_k[[k]] <- list(st = sk$st, lo = lo, idx = sk$idx)
     dv <- applica_logit(dp[sk$idx, ], sk$st, lo); p[sk$idx] <- prevedi_sicuro(lo$g, dv); yb[sk$idx] <- dv$.yb
     p_tut[sk$idx] <- prevedi_sicuro(lo$g_full, dv); p_aic[sk$idx] <- prevedi_sicuro(lo$g_aic, dv) }
   .RM$quiet <- vecchio
@@ -2657,6 +2666,7 @@ cv_logistica <- function(cvr, dp, cfg, it_lin) {
   # gli stessi casi con i modelli dei passi intermedi: servono all'obiettivo previsivo (scegli_passo_logit)
   attr(tab, "passi") <- rbind(`naive (prevalenza)` = metriche_logit(yb, rep(prev, length(yb)), prev, prev), `tutte le x (prima della selezione)` = metriche_logit(yb, p_tut, prev, prev),
                               `dopo stepAIC` = metriche_logit(yb, p_aic, prev, prev), finale = metriche_logit(yb, p, prev, prev))
+  attr(tab, "st_k") <- st_k
   tab
 }
 
@@ -2702,7 +2712,7 @@ diagnosi_tetto <- function(st, div, cfg, cvr = NULL) {
     # n piccolo: GAM flessibile stimato in ogni fold sulle righe del modello di quel fold, previsto sul fold escluso
     dp <- div$build; pg <- rep(NA_real_, nrow(dp))
     for (sk in cvr$st_k) { s <- sk$st; x <- intersect(s$x1, names(s$d4)); d4 <- s$d4
-      num <- x[sapply(d4[x], function(z) is.numeric(z) && length(unique(z)) >= 10)]; oth <- setdiff(x, num); if (!length(num)) next
+      num <- x[filtra(d4[x], function(z) is.numeric(z) && length(unique(z)) >= 10)]; oth <- setdiff(x, num); if (!length(num)) next
       fg <- gam_formula(num, oth, d4, s$fit4)
       g <- tryCatch(mgcv::gam(fg, data = d4, method = "REML"), error = function(e) NULL); if (is.null(g)) next
       dv <- applica_stato(dp[sk$idx, ], s)
@@ -2732,7 +2742,7 @@ diagnosi_tetto <- function(st, div, cfg, cvr = NULL) {
   val <- if (length(div$val)) applica_stato(div$val[[1]], st) else NULL
   # (a) GAM benchmark
   x <- intersect(st$x1, names(st$d4)); d2 <- st$d4          # stesse righe del modello finale (dopo la pulizia): confronto alla pari
-  num <- x[sapply(d2[x], function(z) is.numeric(z) && length(unique(z)) >= 10)]
+  num <- x[filtra(d2[x], function(z) is.numeric(z) && length(unique(z)) >= 10)]
   oth <- setdiff(x, num)
   if (length(num) && !is.null(val) && requireNamespace("mgcv", quietly = TRUE)) {
     fg <- gam_formula(num, oth, d2, st$fit4)
@@ -2905,7 +2915,7 @@ confronti_binaria <- function(st, lo, div) {
 cv_binaria <- function(dp, cfg, K = 5) {
   F <- "8_logistica"; y <- cfg$y; set.seed(cfg$seed %||% 1234)
   fold <- integer(nrow(dp)); for (cl in unique(dp[[y]])) { i <- which(dp[[y]] == cl); fold[i] <- sample(rep(seq_len(K), length.out = length(i))) }  # strati per classe
-  p_fin <- p_tut <- p_aic <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); scelti <- list()
+  p_fin <- p_tut <- p_aic <- rep(NA_real_, nrow(dp)); yb <- rep(NA_integer_, nrow(dp)); scelti <- list(); st_k <- list()
   for (k in seq_len(K)) {
     cat(format(Sys.time(), "%H:%M:%S"), "  convalida della procedura (binaria): fold", k, "di", K, "\n")
     vq <- .RM$quiet; .RM$quiet <- TRUE
@@ -2914,6 +2924,7 @@ cv_binaria <- function(dp, cfg, K = 5) {
     .RM$quiet <- vq; if (is.null(r)) next
     dv <- applica_logit(dp[fold == k, ], r$st, r$lo); idx <- which(fold == k)
     yb[idx] <- dv$.yb; p_fin[idx] <- prevedi_sicuro(r$lo$g, dv); p_tut[idx] <- prevedi_sicuro(r$lo$g_full, dv); p_aic[idx] <- prevedi_sicuro(r$lo$g_aic, dv)
+    st_k[[k]] <- list(st = r$st, lo = r$lo, idx = idx)
     scelti[[k]] <- unique(unlist(lapply(attr(terms(r$lo$g), "term.labels"), var_base)))
   }
   prev <- mean(yb, na.rm = TRUE)
@@ -2934,5 +2945,5 @@ cv_binaria <- function(dp, cfg, K = 5) {
   fragili <- names(fr)[fr < 0.6]
   if (length(fragili)) registra(F, "L.10", "variabili scelte in pochi fold", paste(sprintf("%s (%.0f%%)", fragili, 100 * fr[fragili]), collapse = ", "),
            "scelte in meno del 60% dei fold: effetto fragile", "leggerne gli OR con cautela", "PROPOSTA")
-  list(tab = tab, freq = fr)
+  list(tab = tab, freq = fr, st_k = st_k)
 }

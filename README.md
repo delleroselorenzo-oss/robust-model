@@ -2,9 +2,9 @@
 
 [![regression-suite](https://github.com/delleroselorenzo-oss/robust-model/actions/workflows/suite.yml/badge.svg)](https://github.com/delleroselorenzo-oss/robust-model/actions/workflows/suite.yml)
 
-**A semi-automatic pipeline, in R, that builds the best robust linear model (and, when it makes
-sense, a logistic model) for any tabular dataset, proves how well it predicts on data it has never
-seen, and explains every decision in three HTML reports.**
+**A semi-automatic pipeline, in R, that starts from a research question and builds the statistical model
+that answers it (a quantity, yes/no, counts, categories, time to an event), proves how well it predicts on
+data it has never seen, and explains every decision in three HTML reports.**
 
 The mechanical work is automatic: collinearity, transformations, interactions, model selection,
 outliers, heteroskedasticity, bootstrap, out-of-sample verification. The substantive choices stay
@@ -29,11 +29,17 @@ This pipeline does that work in minutes and is honest about the result:
   lowers the error on unseen data; alternatively explanation, or the effect of one variable of interest;
 - the model delivered is **the one that predicts better on unseen data**, not the last one built: on a
   tie (within 2%) the simpler one wins, and if the initial model wins, the initial model is delivered;
+- the course-style procedure **competes with other methods** (elastic net, GAM, negative binomial for counts)
+  on the same unseen cases: a less readable method wins only if its error is at least 2% lower *and* the gain
+  is larger than chance (one standard error; two below 300 cases);
+- every prediction comes with an **interval**, whose real coverage is measured and reported;
+- variables found by selection are re-tested honestly, and called "not certain" when they do not hold;
 - weak signal is reported as such, with what data is probably missing.
 
 ## How it works
 
 ```
+ question  ── what is asked, for which decision, what is known when predicting, expected signs (`contesto`)
  report 0  ── explore ──► checkpoint A: y, goal, leakage, metric, time, groups
  report 1  ── initial model (all x, no transformation), already measured on unseen data
            ── steps 0-7 on a build sample ─────────────────────────────────────────────
@@ -44,6 +50,7 @@ This pipeline does that work in minutes and is honest about the result:
               selection (AIC/SBC hybrid) · influence (Cook / DFFITS, with safeguards)
               heteroskedasticity (BP, White, HC3 / cluster-robust) · bootstrap
            ── verification on unseen data (hold-out, future period, or CV of the whole procedure)
+           ── competition between methods · prediction intervals · honest p-values · expected signs
  report 2  ── "In breve": error on unseen cases, gain over no model and over the initial model,
               which model is delivered and why · effects in units of y · what is missing
            ── checkpoint B: confirm or change the proposals ── (logistic model if needed)
@@ -54,11 +61,13 @@ a default is chosen and shown to the user) or **UTENTE** (the user's choice, wri
 
 ## All the datasets used so far
 
-28 datasets: 16 in the regression suite, 4 against published analyses, 8 from other trials.
+40 datasets: 16 in the first regression suite, 16 against published analyses (4 of them now also in the
+suite, for counts, categories and durations), 8 from other trials.
 
 ### Regression suite
 
-The same 16 public datasets are re-run on every change (GitHub Actions). R² is measured on data never
+The same public datasets are re-run on every change (GitHub Actions): the 16 below, plus `quine`, `WVS`
+(1,500 rows), `BEPS` and `gbsg` from the second blind test. R² is measured on data never
 used to build the model (fast mode of the suite).
 
 | Dataset | n | y | Main difficulty | R² unseen: initial → final | Delivered |
@@ -78,7 +87,7 @@ used to build the model (fast mode of the suite).
 | California housing | 20.6k | house value | censoring at $500k, coordinates | 0.65 → 0.70 | final (+ logistic above the cap, AUC 0.95) |
 | Bike sharing | 731 | registered rentals | forecasting the future, lagged leakage | 0.81 → 0.85 | final (next 5 months) |
 | Medical insurance | 1.3k | charges | bimodal y, smoker × BMI threshold found automatically | 0.75 → 0.87 | final (error −44%) |
-| Concrete strength | 1k | compressive strength | repeated mixes, total = sum of parts | 0.59 → 0.85 | final (error −43%) |
+| Concrete strength | 1k | compressive strength | repeated mixes, total = sum of parts | 0.59 → 0.85 → 0.88 | elastic net (error −50%; it beat the final model by 13%) |
 
 Where the initial model wins or ties, the pipeline says so and delivers it: the point is not that
 every step always helps, but that you always know what helps on unseen data.
@@ -103,6 +112,31 @@ for women who do not work it is imputed, and it gave the pipeline a false advant
 On the CPU data the original authors' own predictions (Ein-Dor & Feldmesser, 1987) have a lower error,
 24.3, but on the same cases they used to fit their model.
 
+### Second blind test: 12 more datasets
+
+Protocol written before the new code; library frozen; 5-fold cross-validation (3-fold above 5,000 rows) run end
+to end as a user would: fit on one file, predict another. The published formula is refitted in every fold.
+
+| Dataset | n | y | Published analysis | Error* published | Error* pipeline | Verdict | 90% interval covers |
+|---|---:|---|---|---:|---:|---|---:|
+| SLID | 4.1k | hourly wage | Fox | 4.68 | 4.65 | tie | 91.6% |
+| Salaries | 397 | professors' salary | Fox & Weisberg | 16,979 | 16,856 | tie | 92.2% |
+| bdf | 2.3k pupils, 131 schools | language score | Snijders & Bosker | 5.56 | 4.38 | better, but only thanks to more columns† | 91.0% |
+| UN | 193 | infant mortality | Fox & Weisberg | 10.5 | 8.7 | **better** (−17%; −12% with equal columns) | 95.3% |
+| Wells | 3k | switches well, yes/no | Gelman & Hill | 0.226 | 0.227 | tie | |
+| Arrests | 5.2k | released, yes/no | Fox | 0.128 | 0.129 | tie | |
+| Pima | 532 | diabetes, yes/no | Venables & Ripley | 0.148 | 0.148 | tie | |
+| Ornstein | 248 | shared directors (count) | Fox | 7.75 | 7.79 | tie | 94.8% |
+| quine | 146 | days absent (count) | Venables & Ripley | 13.1 | 11.0 | tie | 91.8% |
+| WVS | 5.4k | opinion on poverty (ordered) | Fox | 0.181 | 0.181 | tie | |
+| BEPS | 1.5k | vote (3 parties) | Fox & Andersen | 0.750 | 0.751 | tie | |
+| gbsg | 686 | time to cancer recurrence | Sauerbrei & Royston | 0.703 | 0.684 | **worse** | |
+
+\* MAE for quantities and counts, Brier for yes/no, RPS for ordered and log-loss for unordered categories (lower
+is better); C-index for gbsg (higher is better). † With every column the pipeline had, a mixed model does 1%
+better (4.33). Here the competition between methods almost never changed the model (−0.1% on average, never
+harmful): it pays off where shapes are strongly curved or interactive (concrete: −13%).
+
 ### Other trials
 
 Not redistributed here (course material, or licence to be checked).
@@ -126,7 +160,7 @@ bike sharing, coffee.
 Requirements: R ≥ 4.1 and
 ```r
 install.packages(c("car", "MASS", "lmtest", "sandwich", "mice", "leaps", "mgcv",
-                   "robustbase", "boot", "knitr", "jsonlite", "base64enc"))
+                   "robustbase", "boot", "knitr", "jsonlite", "base64enc", "glmnet"))
 ```
 
 ```bash
@@ -135,7 +169,8 @@ cd robust-model
 cp scripts/config_template.json my_config.json      # set "dati" (csv path), "y", "output"
 Rscript scripts/rm_run.R my_config.json profilo     # report 0: exploration
 Rscript scripts/rm_run.R my_config.json iniziale    # report 1: initial model
-Rscript scripts/rm_run.R my_config.json tutto       # report 2: robust model (+ logistic if needed)
+Rscript scripts/rm_run.R my_config.json tutto       # report 2: final model and competition between methods
+Rscript scripts/rm_prevedi.R output/insurance new_cases.csv predictions.csv   # predictions with intervals
 ```
 
 A minimal config:
@@ -156,6 +191,29 @@ A minimal config:
 | `interpretativo` | "what does it depend on" | runs every step: few terms, all significant |
 | `effetto` + `x_interesse` | "how much does X matter, other things equal" | keeps X and every control, and repeats the estimate under 5 specifications |
 
+`contesto` states the question before any result is seen. It opens the reports, and the expected signs are
+checked against the estimates: a surprise is something to explain, not just to report.
+
+```json
+"contesto": {
+  "domanda": "How strong will a new concrete mix be?",
+  "decisione": "Choose which mixes to test in the lab",
+  "momento": "Before mixing: only doses and age are known",
+  "segni_attesi": {"cement": "+", "water": "-"}
+}
+```
+
+The kind of model follows from what y is:
+
+| y | Model | Config |
+|---|---|---|
+| a quantity | robust linear | automatic |
+| yes/no, or above a threshold | logistic | automatic if y is yes/no; `evento`: `"charges > 10000"` |
+| a count | linear against negative binomial | automatic; `esposizione` if cases are observed for different times |
+| ordered categories | ordinal logistic | `tipo_y`: `"ordinale"`, `livelli_y`: `["low", "medium", "high"]` |
+| unordered categories | multinomial | automatic for text with 3-12 values |
+| time to an event | Cox | `tipo_y`: `"durata"`, `colonna_evento`: column with 1 = happened, 0 = not yet |
+
 All the keys (time ordering, groups, weights, two-part models, decisions to force) are documented in
 `scripts/config_template.json` and `SKILL.md`. The configs in `collaudi/` are worked examples.
 
@@ -175,7 +233,7 @@ test of how far AI can automate expert analytical work. The division of labour i
 pipeline itself follows: the human sets the goal, judges the trade-offs and decides at the
 checkpoints; the AI implements, tests on real datasets and records what it learns.
 
-The process is documented: `references/lezioni_apprese.md` holds **149 numbered lessons**, each from a
+The process is documented: `references/lezioni_apprese.md` holds **159 numbered lessons**, each from a
 real failure on a real dataset (a rule that removed the strongest interaction, a model that
 extrapolated to RMSE in the millions, a report that compared in-sample with out-of-sample numbers...),
 with the fix. `references/regole_e_soglie.md` lists every threshold with its source (course material,
@@ -183,19 +241,22 @@ literature or heuristic).
 
 ## Limitations and roadmap
 
-- Linear and logistic models only (by design). Machine-learning models are a separate future module.
+- Statistical models only (by design): linear, logistic, count, ordinal, multinomial, Cox, elastic net, GAM.
+  Random forests, boosting and neural networks are a separate future module.
+- Not covered yet: true time series (autocorrelated errors), mixed models as a competitor, competing risks.
 - One table at a time; joins and feature engineering go in `codice_preparazione` (R code in the config).
 - Reports and comments in Italian; English translation to do.
-- To do: ordinal logistic regression, splitting `rm_lib.R` by phase, recording package versions in
+- To do: splitting `rm_lib.R` by phase, recording package versions in
   the outputs, a "high-cardinality factor" option as true mixed models.
 
 ## Repository layout
 
 ```
 SKILL.md, AGENTS.md, CLAUDE.md   instructions for AI agents (Claude / any agent)
-scripts/      rm_run.R (entry point), rm_lib.R (pipeline), rm_report.R (HTML), rm_suite.R (tests),
-              rm_esperienza.R (which steps helped in past runs)
-collaudi/     configs of the 16 test datasets + riferimento.json (reference results)
+scripts/      rm_run.R (entry point), rm_lib.R (pipeline), rm_gara.R (competition, intervals, honest p-values),
+              rm_famiglie.R (categories and durations), rm_prevedi.R (predict new cases), rm_report.R (HTML),
+              rm_suite.R (tests), rm_esperienza.R (which steps helped in past runs)
+collaudi/     configs of the 20 test datasets + riferimento.json (reference results)
 data/         test datasets (see data/SOURCES.md for sources and licenses)
 references/   lessons learned and thresholds
 examples/     example HTML reports

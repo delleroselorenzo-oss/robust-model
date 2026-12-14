@@ -23,3 +23,7 @@ original data. If you are a rights holder and want a file removed, please open a
 | 14_bike_sharing_day.csv.gz | UCI Bike Sharing, `day.csv` (Fanaee-T & Gama, 2013), with added columns | CC BY 4.0 |
 | 15_insurance.csv.gz | Medical cost personal dataset, Lantz, *Machine Learning with R* | public |
 | 16_concrete.csv.gz | UCI Concrete Compressive Strength (Yeh, 1998) | CC BY 4.0 |
+| 17_quine.csv.gz | `quine`, R package `MASS` (Venables & Ripley; Quine, 1975) | GPL package |
+| 18_wvs.csv.gz | `WVS`, R package `carData` (World Values Survey 1995-97; Fox & Weisberg), random sample of 1,500 rows | GPL package |
+| 19_beps.csv.gz | `BEPS`, R package `carData` (British Election Panel Study 1997; Fox & Andersen, 2006) | GPL package |
+| 20_gbsg.csv.gz | `gbsg`, R package `survival` (German Breast Cancer Study Group; Royston & Altman, 2013) | LGPL package |

@@ -39,6 +39,7 @@ This pipeline does that work in minutes and is honest about the result:
 ## How it works
 
 ```
+ question  ── what is asked, for which decision, what is known when predicting, expected signs (`contesto`)
  report 0  ── explore ──► checkpoint A: y, goal, leakage, metric, time, groups
  report 1  ── initial model (all x, no transformation), already measured on unseen data
            ── steps 0-7 on a build sample ─────────────────────────────────────────────
@@ -86,7 +87,7 @@ used to build the model (fast mode of the suite).
 | California housing | 20.6k | house value | censoring at $500k, coordinates | 0.65 → 0.70 | final (+ logistic above the cap, AUC 0.95) |
 | Bike sharing | 731 | registered rentals | forecasting the future, lagged leakage | 0.81 → 0.85 | final (next 5 months) |
 | Medical insurance | 1.3k | charges | bimodal y, smoker × BMI threshold found automatically | 0.75 → 0.87 | final (error −44%) |
-| Concrete strength | 1k | compressive strength | repeated mixes, total = sum of parts | 0.59 → 0.85 | final (error −43%) |
+| Concrete strength | 1k | compressive strength | repeated mixes, total = sum of parts | 0.59 → 0.85 → 0.88 | elastic net (error −50%; it beat the final model by 13%) |
 
 Where the initial model wins or ties, the pipeline says so and delivers it: the point is not that
 every step always helps, but that you always know what helps on unseen data.
@@ -189,6 +190,29 @@ A minimal config:
 | `previsivo` (default) | "predict", "how much will it cost" | stops at the last step within 2% of the lowest error on unseen data |
 | `interpretativo` | "what does it depend on" | runs every step: few terms, all significant |
 | `effetto` + `x_interesse` | "how much does X matter, other things equal" | keeps X and every control, and repeats the estimate under 5 specifications |
+
+`contesto` states the question before any result is seen. It opens the reports, and the expected signs are
+checked against the estimates: a surprise is something to explain, not just to report.
+
+```json
+"contesto": {
+  "domanda": "How strong will a new concrete mix be?",
+  "decisione": "Choose which mixes to test in the lab",
+  "momento": "Before mixing: only doses and age are known",
+  "segni_attesi": {"cement": "+", "water": "-"}
+}
+```
+
+The kind of model follows from what y is:
+
+| y | Model | Config |
+|---|---|---|
+| a quantity | robust linear | automatic |
+| yes/no, or above a threshold | logistic | automatic if y is yes/no; `evento`: `"charges > 10000"` |
+| a count | linear against negative binomial | automatic; `esposizione` if cases are observed for different times |
+| ordered categories | ordinal logistic | `tipo_y`: `"ordinale"`, `livelli_y`: `["low", "medium", "high"]` |
+| unordered categories | multinomial | automatic for text with 3-12 values |
+| time to an event | Cox | `tipo_y`: `"durata"`, `colonna_evento`: column with 1 = happened, 0 = not yet |
 
 All the keys (time ordering, groups, weights, two-part models, decisions to force) are documented in
 `scripts/config_template.json` and `SKILL.md`. The configs in `collaudi/` are worked examples.

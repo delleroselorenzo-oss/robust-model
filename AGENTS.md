@@ -62,7 +62,7 @@ Run everything from the repository root. One JSON config per dataset (start from
 
 ## Changing the code
 
-- Read `references/lezioni_apprese.md` first: 168 numbered lessons, each from a real failure.
+- Read `references/lezioni_apprese.md` first: 169 numbered lessons, each from a real failure.
 - **Never edit a script while an R process that uses it is running**: Rscript reads the file as it
   executes, and a half-edited file produces meaningless errors.
 - After any change to `scripts/`, run the regression suite and compare with the reference:

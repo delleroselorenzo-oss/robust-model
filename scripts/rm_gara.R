@@ -245,9 +245,11 @@ scegli_gara <- function(P, base, cfg, tipo) { L <- perdite(P, cfg, tipo); rownam
   sfida_noto(s, L, base, cn, rad, cfg) }
 # IL GIA' NOTO E' IL PUNTO FERMO: l'onere della prova sta alle novita'. Una formula nota cede solo a un'evidenza netta (errore almeno 2% piu'
 # basso e vantaggio oltre DUE errori standard), e la sostituzione va approvata da chi decide (decisioni$supera_noto = true). Finche' non
-# e' approvata si consegna il gia' noto e l'evidenza resta come proposta (lezione 167, regola dell'utente)
+# e' approvata si consegna il gia' noto e l'evidenza resta come proposta (lezione 167, regola dell'utente). Con obiettivo interpretativo
+# lo sfidante e' solo il percorso del corso (leggibile); con obiettivo "effetto" la formula nota e' un confronto e non si consegna (lezione 169)
 sfida_noto <- function(s, L, base, conc, rad, cfg) {
-  nt <- grep("^noto", conc, value = TRUE); if (!length(nt)) return(s); b <- nt[which.min(s$errori[nt])]; cn <- c(base, setdiff(conc, nt))
+  nt <- grep("^noto", conc, value = TRUE); if (!length(nt) || identical(cfg$obiettivo, "effetto")) return(s)
+  b <- nt[which.min(s$errori[nt])]; cn <- c(base, if (!identical(cfg$obiettivo, "interpretativo")) setdiff(conc, nt))
   z <- scegli_da_perdite(L, b, cn, rad, zs = 2); s$noto <- b; s$sfidante <- if (z$chi == b) NULL else z$chi; s$sfida <- z$diff; s$chi <- if (is.null(s$sfidante) || !isTRUE(cfg$decisioni$supera_noto)) b else s$sfidante; s }
 gara <- function(st, div, cfg, cvr = NULL, lo = NULL, tipo = "quantitativa", base = "finale", dove = NULL) {
   F <- if (tipo == "binaria") "8_logistica" else "9_verifica"; ps <- if (tipo == "binaria") "L.13" else "9.10"
@@ -255,11 +257,11 @@ gara <- function(st, div, cfg, cvr = NULL, lo = NULL, tipo = "quantitativa", bas
   s <- scegli_gara(P, base, cfg, tipo); met <- intersect(names(nomi_gara), names(P))
   tab <- t(sapply(met, function(k) if (tipo == "binaria") metriche_logit(P$y, P[[k]], P$.naive, mean(P$.naive)) else metriche_reg(P$y, P[[k]], P$.naive, P$.media)))
   guida <- if (tipo == "binaria") "Brier" else if (identical(cfg$metrica, "media")) "RMSE" else "MAE"
-  solo_confronto <- !identical(cfg$obiettivo %||% "previsivo", "previsivo"); chi <- if (solo_confronto && !(identical(cfg$obiettivo, "interpretativo") && !is.null(s$noto))) base else if (solo_confronto) s$noto else s$chi
+  solo_confronto <- !identical(cfg$obiettivo %||% "previsivo", "previsivo"); chi <- if (solo_confronto && is.null(s$noto)) base else s$chi
   salva_tab(round(tab, 4), if (tipo == "binaria") "8_gara" else "9_gara")
   registra(F, ps, "gara tra metodi", paste(sprintf("%s %.4g", met, s$errori[met]), collapse = "; "),
            sprintf("%s sugli stessi %d casi mai visti; un concorrente vince se migliora di oltre il 2%% e di oltre %s della differenza caso per caso", guida, nrow(P), if (nrow(P) < 300) "due errori standard (pochi casi)" else "un errore standard"),
-           if (solo_confronto) sprintf("obiettivo %s: la gara dice solo quanto si potrebbe prevedere meglio (%s); si consegna il percorso del corso", cfg$obiettivo, nome_metodo(s$chi, cfg)) else
+           if (solo_confronto && is.null(s$noto)) sprintf("obiettivo %s: la gara dice solo quanto si potrebbe prevedere meglio (%s); si consegna il percorso del corso", cfg$obiettivo, nome_metodo(s$chi, cfg)) else
              if (!is.null(s$noto)) sprintf("si consegna: %s (vedi 9.17)", nome_metodo(chi, cfg)) else
              if (chi == base) "nessun concorrente fa davvero meglio: resta il percorso del corso, che si legge meglio" else
              sprintf("vince %s: errore %.0f%% piu' basso (%.1f errori standard)", nome_metodo(chi, cfg), 100 * s$diff[chi, "guadagno"], s$diff[chi, "z"]), "AUTO")

@@ -315,7 +315,7 @@ test of how far AI can automate expert analytical work. The division of labour i
 pipeline itself follows: the human sets the goal, judges the trade-offs and decides at the
 checkpoints; the AI implements, tests on real datasets and records what it learns.
 
-The process is documented: `references/lezioni_apprese.md` holds **168 numbered lessons**, each from a
+The process is documented: `references/lezioni_apprese.md` holds **169 numbered lessons**, each from a
 real failure on a real dataset (a rule that removed the strongest interaction, a model that
 extrapolated to RMSE in the millions, a report that compared in-sample with out-of-sample numbers...),
 with the fix. `references/regole_e_soglie.md` lists every threshold with its source (course material,
@@ -340,7 +340,7 @@ SKILL.md, AGENTS.md, CLAUDE.md   instructions for AI agents (Claude / any agent)
 scripts/      rm_run.R (entry point), rm_lib.R (pipeline), rm_gara.R (competition, intervals, honest p-values),
               rm_famiglie.R (categories and durations), rm_serie.R (time series), rm_prevedi.R (predict new cases), rm_report.R (HTML),
               rm_suite.R (tests), rm_esperienza.R (which steps helped in past runs)
-collaudi/     configs of the 24 checks (22 datasets, 2 of them also with a known formula) + riferimento.json (reference results)
+collaudi/     configs of the 25 checks (22 datasets, 2 of them also with a known formula) + riferimento.json (reference results)
 data/         test datasets (see data/SOURCES.md for sources and licenses)
 references/   lessons learned and thresholds
 examples/     example HTML reports

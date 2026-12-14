@@ -17,6 +17,22 @@ Ogni riga dice cosa fa la pipeline, con che soglia, da dove viene la soglia e se
 | x rilevata in modo diverso | y sì/no: rapporto tra le sd nelle due classi ≥ 2 e la forma a U spiega da sola ≥ 5% della devianza, ΔAIC < −10 | [E] (142) | PROPOSTA |
 | valore tetto | massimo ripetuto in ≥ 1% delle righe e oltre 20 volte un valore vicino (10 volte sotto 2000 righe) | [E] (143) | PROPOSTA |
 
+## Gara tra metodi, incertezza, inferenza
+
+| Cosa | Regola / soglia | Fonte | Tipo |
+|---|---|---|---|
+| concorrenti | elastic net (α 0, 0,5, 1; base, curve, interazioni; scala di y), GAM con penalità che azzera le curve inutili, binomiale negativa se y è un conteggio | [F] Zou e Hastie 2005; Wood 2017; Marra e Wood 2011 | AUTO |
+| chi vince | errore almeno 2% più basso **e** vantaggio medio oltre un errore standard della differenza caso per caso (per unità se c'è `gruppo`); due errori standard sotto i 300 casi; entro il 2% dal vincitore il più semplice | [F] regola di un errore standard (Breiman 1984; Hastie, Tibshirani, Friedman 7.10); 300 [E] (151) | AUTO |
+| y è un conteggio | intera, ≥ 0, minimo ≤ 1, mediana ≤ 50, asimmetria > 0,5 | [E] (152) | AUTO |
+| intervallo di previsione | quantili degli errori sui casi mai visti, per fasce di valore previsto (una ogni 60 casi, massimo 8); copertura ricontrollata su metà dei casi | [F] conformal: Vovk 2005, Lei e altri 2018; fasce [E] | AUTO |
+| copertura misurata | a più di 4 punti da quella dichiarata → segnalata | [E] | PROPOSTA |
+| p-value onesti | con una verifica: formula ristimata sui soli casi non usati per scegliere; senza: test nel modello con tutte le candidate e forme fissate prima (spline a 3 gradi se ci sono ≥ 10 casi per parametro) | [F] Cox 1975; Harrell 2015 | AUTO |
+| ordinale, nominale, durata | curva o log se l'AIC scende di 10; selezione AIC; interazioni se l'SBC scende di 10, massimo 3 | [E], come nella logistica | AUTO |
+| errore guida | ordinale: RPS (sbagliare di due gradini costa più che di uno); nominale: log-loss; durata: Brier a tre orizzonti corretto per i casi non finiti | [F] Epstein 1969; Graf e altri 1999 | AUTO |
+| odds proporzionali | confronto fuori campione con la multinomiale: oltre il 2% di errore in meno → segnalato | [E] | PROPOSTA |
+| rischi proporzionali | `cox.zph`, p < 0,01 | [F] Grambsch e Therneau 1994 | PROPOSTA |
+| casi informativi | meno di 10 eventi per parametro candidato → segnalato | [F] Harrell 2015 | PROPOSTA |
+
 ## Preparazione e divisione
 
 | Controllo | Regola / soglia | Fonte | Tipo |

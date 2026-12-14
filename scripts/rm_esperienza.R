@@ -8,7 +8,8 @@
 dirs <- commandArgs(trailingOnly = TRUE); if (!length(dirs)) stop("uso: Rscript rm_esperienza.R <cartella> [...]")
 f <- unique(unlist(lapply(dirs, list.files, pattern = "^esperienza\\.csv$", recursive = TRUE, full.names = TRUE)))
 if (!length(f)) stop("nessun esperienza.csv trovato")
-E <- do.call(rbind, lapply(f, read.csv, stringsAsFactors = FALSE))
+E <- lapply(f, read.csv, stringsAsFactors = FALSE); col <- Reduce(union, lapply(E, names))      # le esecuzioni vecchie non hanno le colonne della gara
+E <- do.call(rbind, lapply(E, function(e) { for (k in setdiff(col, names(e))) e[[k]] <- NA; e[col] }))
 E <- E[!duplicated(E[c("dataset", "y", "obiettivo", "errore", "finale", "passo_usato")]), ]
 E$dati_per_parametro <- cut(E$n / E$parametri, c(0, 20, 50, Inf), labels = c("pochi (< 20)", "medi (20-50)", "molti (> 50)"))
 cat("esecuzioni:", nrow(E), " dataset:", length(unique(E$dataset)), "\n")
@@ -21,3 +22,7 @@ out <- do.call(rbind, lapply(names(passi), function(t) { P <- passi[[t]]; e <- E
                peggiora = sum(v > 1), variazione_mediana_pct = round(median(v), 1)) })))) }))
 rownames(out) <- NULL; print(out, row.names = FALSE)
 cat("\nvariazione dell'errore su casi mai visti rispetto al passo precedente: negativa = il passo aiuta (soglia 1%)\n")
+if ("gara_corso" %in% names(E)) { g <- E[is.finite(E$gara_corso), ]
+  if (nrow(g)) { cat("\ngara tra metodi: errore contro il percorso del corso, sugli stessi casi mai visti\n")
+    print(do.call(rbind, lapply(c("conteggi", "elastic", "gam"), function(k) do.call(rbind, lapply(split(g, paste(g$tipo, g$dati_per_parametro, sep = ", ")), function(z) { v <- 100 * (z[[paste0("gara_", k)]] / z$gara_corso - 1); c0 <- z$consegnato[is.finite(v)]; v <- v[is.finite(v)]
+      if (!length(v)) NULL else data.frame(metodo = k, dati = paste(z$tipo[1], z$dati_per_parametro[1], sep = ", "), casi = length(v), meglio_2pct = sum(v < -2), peggio_2pct = sum(v > 2), consegnato = sum(c0 == k), variazione_mediana_pct = round(median(v), 1), row.names = NULL) })))), row.names = FALSE) } }

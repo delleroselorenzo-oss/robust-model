@@ -1,11 +1,11 @@
 ---
 name: modello-robusto
-description: Costruisce in modo semi-automatico il miglior modello lineare robusto (y quantitativa) e, se serve, una logistica (y binaria) su un dataset qualsiasi, in R, con verifica su dati mai visti e report HTML per ogni decisione. Usare per /modello-robusto o per trovare il modello migliore/robusto.
+description: Costruisce in modo semi-automatico il modello statistico migliore per la domanda posta, su un dataset qualsiasi, in R (quantità, sì/no, conteggi, categorie, durate), con gara tra metodi su dati mai visti, intervalli di previsione e report HTML. Usare per /modello-robusto o per trovare il modello migliore/robusto.
 ---
 
 # Modello robusto semi-automatico
 
-L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking, confrontata con 4 analisi pubblicate (lezioni 140-149) e collaudata su 16 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
+L'ossatura è la procedura del corso di Data Mining (modello lineare robusto, poi logistica), estesa dove serve per ottenere il risultato migliore: l'obiettivo è il modello migliore, non la fedeltà al corso. È validata sul progetto Hotel Booking, confrontata con 16 analisi pubblicate (lezioni 140-159) e collaudata su 20 dataset (pinguini, CEO, studenti, grasso corporeo, affitti, voli, diamanti, Spotify, giochi da tavolo, film, Titanic, caffè, California, bike sharing, assicurazioni, calcestruzzo). Ogni collaudo ha lasciato lezioni in `lezioni_apprese.md`; le soglie, con la loro fonte, sono in `regole_e_soglie.md`.
 
 Il lavoro meccanico è automatico, le scelte di merito restano all'utente. **L'utente vede tre pagine HTML, una per momento decisionale, e le riceve sempre tutte e tre** (SendUserFile, display render):
 1. **esplorazione**: serve a decidere insieme y e obiettivo;
@@ -14,7 +14,7 @@ Il lavoro meccanico è automatico, le scelte di merito restano all'utente. **L'u
 
 I report 1 e 2 si aprono con un riquadro **"In breve"** in parole semplici: quanto sbaglia su casi mai visti (in unità di y; per una binaria "su 100 casi ne indovina…"), contro chi (nessun modello, modello iniziale), quanto spiega (giudizio a parole), **quale modello si consegna e perché**. Nel messaggio all'utente si riportano queste stesse frasi, non sigle (lezione 116).
 
-**Si consegna il modello che prevede meglio sui dati mai visti**, non il finale per forza: entro il 2% vince il più semplice; se vince l'iniziale si consegna l'iniziale e lo si dice (lezione 117).
+**Si consegna il modello che prevede meglio sui dati mai visti**, non il finale per forza: entro il 2% vince il più semplice; se vince l'iniziale si consegna l'iniziale e lo si dice (lezione 117). Con obiettivo previsivo il percorso del corso **gareggia con altri metodi** (elastic net, GAM, binomiale negativa per i conteggi) sugli stessi casi mai visti (sezione 4b).
 
 Il modello si **sceglie** su un campione di costruzione di dimensione adattiva e si **verifica** sui dati mai visti. Fissata la formula, i coefficienti e l'inferenza si stimano su tutti i dati.
 
@@ -27,7 +27,7 @@ Non c'è fretta: la qualità viene prima dei tempi. Le correzioni alla libreria 
 
 ## 0. Recuperare gli script e preparare R
 
-File: `scripts/` (`rm_lib.R`, `rm_run.R`, `rm_report.R`, `rm_suite.R`, `config_template.json`), `collaudi/` (config dei collaudi + `riferimento.json`), `data/` (dataset dei collaudi), `references/` (`regole_e_soglie.md`, `lezioni_apprese.md`). La fonte e' il repository https://github.com/delleroselorenzo-oss/robust-model: se la cartella della skill non li contiene, si clona il repository e si copia `scripts/` in `mr/`; se il clone non è possibile (nessuna rete), si cercano nel Project o si chiede di allegarli.
+File: `scripts/` (`rm_lib.R`, `rm_gara.R`, `rm_famiglie.R`, `rm_run.R`, `rm_prevedi.R`, `rm_report.R`, `rm_suite.R`, `rm_esperienza.R`, `config_template.json`), `collaudi/` (config dei collaudi + `riferimento.json`), `data/` (dataset dei collaudi), `references/` (`regole_e_soglie.md`, `lezioni_apprese.md`). La fonte e' il repository https://github.com/delleroselorenzo-oss/robust-model: se la cartella della skill non li contiene, si clona il repository e si copia `scripts/` in `mr/`; se il clone non è possibile (nessuna rete), si cercano nel Project o si chiede di allegarli.
 
 **Leggere sempre `lezioni_apprese.md` prima del checkpoint A.**
 
@@ -35,12 +35,28 @@ R nel container (circa 3 minuti, in background mentre si legge il dataset):
 ```bash
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq r-base-core r-cran-car r-cran-mass r-cran-lmtest \
   r-cran-sandwich r-cran-mice r-cran-leaps r-cran-mgcv r-cran-robustbase r-cran-boot r-cran-knitr \
-  r-cran-jsonlite r-cran-base64enc
+  r-cran-jsonlite r-cran-base64enc r-cran-glmnet r-cran-nnet r-cran-survival
 git clone -q --depth 1 https://github.com/cran/gvlma.git /tmp/gvlma && R CMD INSTALL /tmp/gvlma   # facoltativo
 ```
 `factorMerger` è fuori da CRAN dal 2022: l'optimal grouping è in `og_merge()` (AIC minimo). Il dataset si copia nel container: R gira solo lì.
 
-## 1. Esplorazione (fase `profilo`) → report 0
+## 1. La domanda e il contesto (prima di tutto)
+
+Una buona analisi nasce dalla conoscenza del contesto in funzione della domanda: i numeri vengono dopo. Prima di lanciare qualsiasi fase si compila la scheda `contesto` del config. Le risposte si ricavano dalla richiesta, dalla consegna e dalla documentazione dei dati; si chiede all'utente solo ciò che manca **e** che cambierebbe l'analisi.
+
+| Campo | Domanda | Che cosa decide |
+|---|---|---|
+| `domanda` | Che cosa si vuole sapere, in una frase? | y, obiettivo, tipo di modello |
+| `decisione` | Che cosa farà chi legge, con la risposta? | metrica, quanto conta che il modello si legga |
+| `popolazione` | Su chi deve valere? | `filtro`, unità di analisi, verifica nel futuro o su unità nuove |
+| `momento` | Quando si prevede, e che cosa è già noto in quel momento? | quali x sono ammesse (`escludi` per quelle note solo dopo) |
+| `errore_grave` | Quale errore costa di più? | `metrica`; per i sì/no, la soglia |
+| `cosa_si_sa` | Che cosa si sa già del fenomeno? Quali cause importanti non sono nei dati? | interazioni e forme da cercare, `cosa_manca`, tabelle da collegare |
+| `segni_attesi` | Da che parte dovrebbe spingere ogni x nota? es. `{"mq": "+"}` | controllo 9.13: un segno contrario è una domanda da risolvere prima di raccontarlo (confondente? dato sbagliato? scoperta?) |
+
+La scheda si scrive **prima** di vedere i risultati, altrimenti non controlla nulla. Apre il report finale, e alla consegna si risponde a quella domanda, non a un'altra.
+
+## 2. Esplorazione (fase `profilo`) → report 0
 
 ```bash
 cp mr/config_template.json config.json      # dati, output, y (o vuota) e consegna se c'è
@@ -111,6 +127,10 @@ Prima si legge la documentazione del dataset, se esiste (lezioni 21-22). Con Ask
 | una quantità ("quanto") | lineare | `logistica: "auto"` |
 | se succederà, se supererà una soglia, chi rientra in un gruppo | logistica, con l'evento scritto come lo dice l'utente | `evento: "charges > 10000"` oppure y già sì/no; vale lo stesso `obiettivo` |
 | prima se, poi quanto (spende? e se spende, quanto?) | due parti | `due_parti: true` |
+| quante volte (visite, assenze, incidenti) | lineare in gara con la binomiale negativa | riconosciuto da solo; `tipo_y: "conteggio"` per imporlo, `esposizione: "giorni"` se i casi sono osservati per tempi diversi |
+| quale gradino di una scala (poco, abbastanza, molto) | logistica ordinale | `tipo_y: "ordinale"`, `livelli_y: ["poco", "abbastanza", "molto"]` |
+| quale tra più categorie senza ordine | multinomiale | `tipo_y: "nominale"` (automatico se y è testo con 3-12 valori) |
+| dopo quanto tempo succede, con casi non ancora finiti | Cox | `tipo_y: "durata"`, `colonna_evento`: 1 = successo, 0 = non ancora |
 
 Si chiede all'utente solo ciò che dalla domanda e dai dati non si può dedurre; il resto si decide, si scrive nel registro e si riassume in una frase.
 
@@ -134,7 +154,7 @@ Formati utili:
 
 Se l'utente non c'è, si adottano le scelte più prudenti e le si scrive all'inizio del lavoro.
 
-## 2. Modello iniziale (fase `iniziale`) → report 1
+## 3. Modello iniziale (fase `iniziale`) → report 1
 
 ```bash
 Rscript mr/rm_run.R config.json iniziale    # pochi secondi
@@ -148,7 +168,7 @@ Rscript mr/rm_run.R config.json iniziale    # pochi secondi
 
 Lo si manda all'utente con due righe di lettura: quanto prevede già su casi mai visti (la frase del riquadro), cosa conta, quali problemi si vedono (forma, code, collinearità).
 
-## 3. Modello lineare robusto (fase `lineare`) → report 2
+## 4. Modello lineare robusto (fase `lineare`) → report 2
 
 ```bash
 Rscript mr/rm_run.R config.json lineare     # 0,3-5 minuti con divisione; di più con la convalida della procedura
@@ -224,7 +244,24 @@ Dalla verifica:
 
 Poi si rilancia `lineare`: le scelte diventano UTENTE. Di solito basta un giro, al massimo due.
 
-## 4. Logistica (fase `logistica`): solo se serve
+## 4b. La gara tra metodi, l'incertezza, i p-value onesti
+
+Parte da sola dentro `tutto` (config `concorrenti: false` per spegnerla) e apre il report 2.
+
+- **La gara (9.10, L.13).** Percorso del corso contro elastic net (tiene le x e ne riduce il peso; curve e interazioni solo se aiutano), GAM (una curva liscia per ogni quantitativa) e, se y conta eventi, binomiale negativa. Ogni concorrente fa le sue scelte con una convalida interna alla costruzione. Vince solo se sbaglia almeno il 2% in meno **e** il vantaggio supera un errore standard della differenza caso per caso (due sotto i 300 casi); a parità vince chi si legge meglio. Con obiettivo interpretativo o effetto la gara dice solo quanto si potrebbe prevedere meglio: il modello consegnato resta quello leggibile, e il divario va riferito all'utente.
+- **Se vince un concorrente** non si raccontano i coefficienti: si usa la tabella "Che cosa conta" (quanto serve ogni x, quanto cambia la previsione tra valori tipici). Il percorso del corso resta nella pagina per capire.
+- **Intervallo della singola previsione (9.12).** Contiene il valore vero circa 90 volte su 100 (`livello_intervallo`), costruito sugli errori dei casi mai visti, senza ipotesi di normalità; la copertura misurata è scritta accanto a quella dichiarata. All'utente si dà sempre insieme alla previsione.
+- **P-value onesti (9.11, L.14, F.7).** I p-value del modello scelto sono ottimisti. Ogni x è ricontrollata sui soli casi che non hanno partecipato alla scelta o, con pochi dati, nel modello con tutte le candidate. "Da non dare per certa" va detto così all'utente.
+- **Segni attesi (9.13).** Confronto con la scheda del contesto.
+
+**Categorie e durate** seguono lo stesso percorso in `rm_famiglie.R` (preparazione, forma delle x, selezione, interazioni, gara, p-value onesti) e danno direttamente il report 2; la fase `iniziale` non serve.
+
+**Prevedere casi nuovi**, con il modello consegnato:
+```bash
+Rscript mr/rm_prevedi.R output nuovi.csv previsioni.csv   # previsione + intervallo, o probabilità; --corso per il modello del corso
+```
+
+## 5. Logistica (fase `logistica`): solo se serve
 
 Prima di tutto conta la domanda (tabella "tipo di modello" al checkpoint A). Con `tutto` e `logistica: "auto"` parte solo con:
 - una **soglia sostanziale** (`decisioni.soglia_binaria`), oppure un **evento** su più colonne (`evento`, es. `"incasso > 2.5 * budget"`, lezione 88);
@@ -232,7 +269,7 @@ Prima di tutto conta la domanda (tabella "tipo di modello" al checkpoint A). Con
 - il **10-90% di zeri**;
 - il modello a due parti.
 
-`"si"` la forza, `"no"` la esclude. Le fasce ordinate (y con 10 valori o meno) richiederebbero la logistica ordinale: per ora viene solo segnalata.
+`"si"` la forza, `"no"` la esclude. Se le fasce sono ordinate si usa invece `tipo_y: "ordinale"`.
 
 ### Checkpoint C: la soglia
 
@@ -248,7 +285,7 @@ Rscript mr/rm_run.R config.json logistica
 
 Il report 2 viene rigenerato con la sezione logistica.
 
-## 5. Consegna
+## 6. Consegna
 
 I tre report HTML sono già la consegna di lavoro. Per un committente si prepara un report di sintesi (tipo Docs se disponibile, altrimenti artifact) con:
 1. **in una pagina**: cosa spiega y, 5-8 effetti in unità originali, quanto sbaglia su dati nuovi, cosa NON dice (associazioni, popolazione, deriva, limiti);
@@ -279,6 +316,7 @@ Confronta termini del modello, λ, MAE, R² e AUC di ogni collaudo con `riferime
 
 ## Regole di comportamento
 
+- Prima il contesto e la domanda, poi i numeri: un risultato che contraddice ciò che si sa va capito, non solo riportato.
 - L'obiettivo è il modello migliore. Le estensioni rispetto al corso (divisione e verifica, MASE, copertura dei livelli, FGLS, GAM di confronto, stima finale su tutti i dati) si dichiarano nel report, ma non si rinuncia a una tecnica migliore per fedeltà alle slide. Tecniche di machine learning (foreste, boosting, reti) restano fuori da questa skill: arriveranno con la skill della fase ML.
 - Mai presentare come causali gli effetti stimati.
 - Mai togliere osservazioni o variabili senza una riga nel registro.

@@ -6,8 +6,9 @@ model with this repository. Claude users get the same procedure, in more detail,
 
 ## What the user wants
 
-The best **robust linear model** for a quantitative y (and, when it makes sense, a **logistic model**
-for a binary y), with honest evidence on data the model has never seen. The agent does the mechanical
+The best statistical model **for the question asked**: a robust linear model for a quantity, a logistic for
+yes/no, count, ordinal, multinomial or Cox models when y calls for them, with honest evidence on data the
+model has never seen. The agent does the mechanical
 work; **the user makes the substantive choices**. Never skip a checkpoint by guessing silently: if the
 user is not available, take the most prudent option and write it at the top of your reply.
 
@@ -16,6 +17,9 @@ user is not available, take the most prudent option and write it at the top of y
 Run everything from the repository root. One JSON config per dataset (start from
 `scripts/config_template.json`; the keys are documented there and in `SKILL.md`).
 
+0. **Question and context first**: fill in `contesto` in the config (question, decision it serves,
+   population, what is known at prediction time, costly errors, expected signs) *before* looking at any
+   result. Ask only what is missing and would change the analysis.
 1. **Explore**: `Rscript scripts/rm_run.R config.json profilo`
    Send the user `output/report_0_esplorazione.html`.
    **Checkpoint A**: ask the user (at most 4 questions, recommended option first):
@@ -43,12 +47,15 @@ Run everything from the repository root. One JSON config per dataset (start from
 - Effects are associations, never causal claims.
 - Every removed observation or variable must have a row in `registro.csv`: never drop data by hand.
 - Weak signal is a result: say so plainly and say what data is missing (`cosa_manca` in the config).
-- Stay within linear and logistic models (robust regression, GAM, bootstrap are in scope;
-  random forests, boosting and neural networks are not).
+- With a predictive goal the course procedure competes with elastic net, GAM and (for counts) negative
+  binomial regression on the same unseen cases. Random forests, boosting and neural networks are out of scope.
+- Always give the prediction interval with a prediction, and call "not certain" what the honest p-values do
+  not confirm. New cases: `Rscript scripts/rm_prevedi.R <output> new.csv predictions.csv`.
+- `tipo_y`: `conteggio` (`esposizione`), `ordinale` (`livelli_y`), `nominale`, `durata` (`colonna_evento`).
 
 ## Changing the code
 
-- Read `references/lezioni_apprese.md` first: 149 numbered lessons, each from a real failure.
+- Read `references/lezioni_apprese.md` first: 159 numbered lessons, each from a real failure.
 - **Never edit a script while an R process that uses it is running**: Rscript reads the file as it
   executes, and a half-edited file produces meaningless errors.
 - After any change to `scripts/`, run the regression suite and compare with the reference:

@@ -1,0 +1,9 @@
+{
+  "dati": "data/17_quine.csv.gz",
+  "y": "Days",
+  "contesto": {
+    "domanda": "Da che cosa dipendono le assenze da scuola, e quante ne farà uno studente?"
+  },
+  "obiettivo": "previsivo",
+  "logistica": "no"
+}

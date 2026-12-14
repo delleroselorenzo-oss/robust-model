@@ -1,0 +1,9 @@
+{
+  "dati": "data/19_beps.csv.gz",
+  "y": "vote",
+  "tipo_y": "nominale",
+  "contesto": {
+    "domanda": "Quale partito voterà un elettore britannico nel 1997?"
+  },
+  "obiettivo": "previsivo"
+}

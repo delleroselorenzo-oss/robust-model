@@ -1,0 +1,14 @@
+{
+  "dati": "data/18_wvs.csv.gz",
+  "y": "poverty",
+  "tipo_y": "ordinale",
+  "livelli_y": [
+    "Too Little",
+    "About Right",
+    "Too Much"
+  ],
+  "contesto": {
+    "domanda": "Chi pensa che lo Stato faccia troppo poco, abbastanza o troppo per i poveri?"
+  },
+  "obiettivo": "previsivo"
+}

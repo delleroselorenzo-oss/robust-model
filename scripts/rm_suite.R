@@ -35,11 +35,14 @@ esegui <- function(f) {
 
 estrai <- function(r) {
   e <- list(nome = r$nome, esito = if (r$rc == 0) "ok" else "ERRORE", minuti = r$minuti)
+  ff <- file.path(r$out, "stato_famiglia.rds")         # categorie e durate: l'errore guida sta nella colonna MAE
+  if (file.exists(ff)) { s <- readRDS(ff); e$termini <- sort(unique(s$coef$termine)); e$MAE <- s$tab["finale", 1]; e$consegnato <- s$chi; e$err_consegnato <- s$tab[s$chi, 1]; e$err_corso <- s$tab[s$base, 1]; return(e) }
   f <- file.path(r$out, "stato_lineare.rds"); if (!file.exists(f)) return(e)
   s <- readRDS(f); st <- s$st
   if (isTRUE(st$binaria)) {              # y binaria nativa: termini e AUC della logistica
     l <- readRDS(file.path(r$out, "stato_logistica.rds")); e$termini <- sort(attr(terms(l$lo$g), "term.labels"))
     v <- l$ver; if (!is.null(v)) { i <- setdiff(rownames(v), "costruzione (in-sample)")[1]; e$AUC <- unname(v[i, "AUC"]) }
+    if (!is.null(st$gara)) { e$consegnato <- st$gara$chi; e$err_consegnato <- unname(st$gara$tab[st$gara$chi, st$gara$guida]); e$err_corso <- unname(st$gara$tab[st$gara$base, st$gara$guida]) }
     return(e) }
   e$lambda <- st$lambda; e$parametri <- length(coef(st$fit4)); e$n_costruzione <- nrow(st$d2)
   e$termini <- sort(attr(terms(st$fit4), "term.labels"))
@@ -51,6 +54,7 @@ estrai <- function(r) {
     if (!is.null(fi)) { e$MAE <- unname(fi["MAE"]); e$RMSE <- unname(fi["RMSE"]); e$R2 <- unname(fi["R2_fuori_campione"]); e$MASE <- unname(fi["MASE"]) }
     if (!is.null(ini)) { e$MAE_iniziale <- unname(ini["MAE"]); e$R2_iniziale <- unname(ini["R2_fuori_campione"]) }
   }
+  if (!is.null(st$gara)) { e$consegnato <- st$gara$chi; e$err_consegnato <- unname(st$gara$tab[st$gara$chi, st$gara$guida]); e$err_corso <- unname(st$gara$tab[st$gara$base, st$gara$guida]); if (!is.null(st$intervalli)) e$copertura <- unname(st$intervalli$copertura) }
   fl <- file.path(r$out, "stato_logistica.rds")
   if (file.exists(fl)) { v <- readRDS(fl)$ver; if (!is.null(v)) { i <- if ("verifica" %in% rownames(v)) "verifica" else rownames(v)[nrow(v)]; e$AUC <- unname(v[i, "AUC"]) } }
   reg <- tryCatch(read.csv(file.path(r$out, "registro.csv")), error = function(e) NULL)
@@ -86,6 +90,8 @@ righe <- lapply(names(ris), function(nm) {
 cf <- do.call(rbind, righe)
 write.csv(cf, file.path(dir_o, "confronto.csv"), row.names = FALSE)
 print(cf[, c("collaudo", "esito", "minuti", "dMAE_pct", "R2", "dR2", "AUC", "dAUC", "giudizio")], row.names = FALSE)
+cat("\ngara tra metodi (errore del modello consegnato contro il percorso del corso):\n")
+print(do.call(rbind, lapply(ris, function(a) data.frame(collaudo = a$nome, consegnato = a$consegnato %||% "-", errore = signif(num(a$err_consegnato), 4), corso = signif(num(a$err_corso), 4), pct = round(100 * (num(a$err_consegnato) / num(a$err_corso) - 1), 1), copertura90 = round(num(a$copertura), 3)))), row.names = FALSE)
 cat("\ndifferenze di forma:\n"); for (i in which(nzchar(cf$termini) & cf$termini != "(nuovo)")) cat(" ", cf$collaudo[i], ":", cf$termini[i], "\n")
 if (aggiorna) {        # unisce: con --solo si aggiornano solo i collaudi rilanciati, gli altri restano
   nuovo <- rif; for (nm in names(ris)) if (ris[[nm]]$esito == "ok") nuovo[[nm]] <- ris[[nm]]
